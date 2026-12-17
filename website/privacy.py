@@ -5,7 +5,9 @@ policies = {
 }
 
 def policy(key, languages):
+    from wishlist import COPY
+    c = COPY[key]
     p = policies[key]
     links = ' · '.join(f'<a href="/{k}/privacy/">{label}</a>' for k,(_,label,_) in languages.items())
     parts = ''.join(f'<h3>{p[i]}</h3><p>{p[i+1]}</p>' for i in (2,4,6))
-    return f"""<!doctype html><html lang="{languages[key][0]}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TouchMic · {p[0]}</title><link rel="stylesheet" href="/site.css"><main class="wrap policy"><a href="/{key}/">TouchMic</a> · {links}<h1>{p[0]}</h1><p>2026-12-17</p><p>{p[1]}</p>{parts}<h3>{p[-1]}</h3><a href="mailto:perfact.tang@gmail.com">perfact.tang@gmail.com</a></main></html>"""
+    return f"""<!doctype html><html lang="{languages[key][0]}"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TouchMic · {p[0]}</title><link rel="stylesheet" href="/site.css"><main class="wrap policy"><a href="/{key}/">TouchMic</a> · {links}<h1>{p[0]}</h1><p>2026-12-17</p><p>{p[1]}</p>{parts}<h3 id="wishlist">{c['privacy']}</h3><p>{c['disclosure']}</p><h3>{p[-1]}</h3><a href="mailto:perfact.tang@gmail.com">perfact.tang@gmail.com</a></main></html>"""

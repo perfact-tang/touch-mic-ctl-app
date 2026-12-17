@@ -20,9 +20,12 @@ def verify(host):
         return data
 
     fetch("/", OUT / "index.html")
+    fetch("/wishlist/", OUT / "wishlist/index.html")
     for key in LANGUAGES:
+        for path in ("privacy", "wishlist"):
+            fetch(f"/{key}/{path}/", OUT / key / path / "index.html")
         fetch(f"/{key}/", OUT / key / "index.html")
-    for asset in ("site.css", "site.js", "choose.js", "wave.svg", "logo.svg", "touchmic.png", "robots.txt", "sitemap.xml"):
+    for asset in ("site.css", "site.js", "wishlist.js", "choose.js", "wave.svg", "logo.svg", "touchmic.png", "robots.txt", "sitemap.xml"):
         fetch("/" + asset, OUT / asset)
 
     def get_file(name):

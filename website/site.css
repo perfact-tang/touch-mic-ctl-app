@@ -237,3 +237,26 @@ footer a:nth-child(2){margin-left:auto}
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
 .policy{max-width:740px;padding:60px 0}.policy h1{font-size:clamp(28px,6vw,42px);margin:36px 0 16px}.policy h3{margin:32px 0 8px}.policy p{margin-bottom:18px}.policy a{color:var(--lime)}
+.signup{max-width:590px;padding:clamp(28px,6vh,70px) 0 60px}
+.signup a,.platform{color:var(--lime);font-size:14px}
+.signup>a{color:var(--muted)}
+.platform{display:flex;align-items:center;gap:9px;margin:42px 0 12px;font-weight:600}
+.signup h1{font-size:clamp(26px,5vw,42px);letter-spacing:-.035em;margin:0 0 16px}
+.signup p{line-height:1.75}
+.signup label{display:block;margin:26px 0 8px;font-weight:500}
+.signup input[type=email]{display:block;width:100%;padding:13px 16px;background:#191d1e;border:1px solid #505654;color:white;border-radius:12px;font:inherit}
+.signup input:focus{outline:2px solid var(--lime);outline-offset:2px}
+.signup .consent{display:flex;align-items:flex-start;gap:10px;font-size:15px;margin:19px 0 4px}
+.signup input[type=checkbox]{margin:4px 0;accent-color:var(--lime);width:18px;height:18px;flex:none}
+.signup form a{margin-left:28px}
+.signup button{display:block;width:100%;font-weight:650;margin:25px 0 14px}
+.signup button:disabled{opacity:.6;cursor:progress}
+.signup [role=alert]{color:#ffb7a7}
+.signup .note{font-size:14px;margin-top:16px}
+@media(max-width:760px){
+  .actions{flex-wrap:wrap;gap:4px 18px}
+  .actions a{font-size:clamp(12px,3.45vw,15px)}
+  .actions .primary{padding:0 12px}
+  .signup p{font-size:15px}
+  .platform{margin-top:30px}
+}

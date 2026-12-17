@@ -27,3 +27,11 @@ python3 website/verify.py
 ```
 
 验证程序下载页面、资源和四个桌面包，检查附件响应头、校验清单和安装文件内容，包括 Windows ZIP 解压后的 .exe。
+
+## 封闭测试报名
+
+分享 https://touch-mic-ctl-app.web.app/wishlist/ 或语言固定的 /zh/wishlist/、/ja/wishlist/、/en/wishlist/。仅接受愿意接收邀请的访客主动提交。网站不自动发邮件或同步 Play Console。
+
+在 Firebase 控制台打开 Firestore 默认数据库的 wishlist 集合，按 status 等于 pending 过滤。查看 email、language 和 createdAt。先核对是否重复，再手动加入 Play 测试名单，单独发送邀请并把 status 改为 invited。此状态只标记已发信，参与人数以 Play Console 为准。收到删除请求时检查相同地址的所有记录。
+
+公共客户端仅可新建符合 firestore.rules 的记录，不可查询或改动。使用随机文档 ID 避免通过邮箱探测已有报名。此简单表单不验证邮箱所有权，也不防止自动化重复提交。留意配额和异常增长。修改规则后单独运行 firebase deploy --only firestore:rules --project touch-mic-ctl-app。

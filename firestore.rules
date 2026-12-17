@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function validSignup(data) {
+      return data.keys().hasOnly(['email', 'language', 'createdAt', 'status', 'consent'])
+        && data.email is string && data.email.size() <= 254
+        && data.email.matches("^[a-z0-9_+%'-]+([.][a-z0-9_+%'-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*[.][a-z]{2,63}$")
+        && data.language in ['zh','en','ja']
+        && data.createdAt == request.time
+        && data.consent == true && data.status == 'pending';
+    }
+    match /wishlist/{id} {
+      allow create: if id.matches('^[a-f0-9]{32}$') && validSignup(request.resource.data);
+      allow read, update, delete: if false;
+    }
+  }
+}

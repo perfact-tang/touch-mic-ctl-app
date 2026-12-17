@@ -7,6 +7,7 @@ import zipfile
 from art import icon, LOGO, phone, wave
 from content import LANGUAGES
 from privacy import policies, policy
+from wishlist import COPY, signup
 
 HERE = Path(__file__).resolve().parent
 DIST = HERE.parent / 'dist'
@@ -120,10 +121,10 @@ def page(code, root=False):
           <h2>{t["tagline"]}</h2>
           <p>{t["description"]}</p>
           <div class="actions">
-            <a class="primary" href="#downloads">{icon('get')}{t["download"]}</a>
-            <a class="secondary" href="#setup">{t["guide"]}{icon('arrow')}</a>
+            <a class="primary" href="/{code}/wishlist/">{icon('android')}{COPY[code]['cta']}</a>
+            <a class="secondary" href="#downloads">{icon('get')}{t["download"]}</a>
           </div>
-          <div class="play">{icon('android')}{t["play"]}</div>
+          <div class="play">{COPY[code]["hint"]}</div>
         </div>
         {phone(t)}
       </div>
@@ -150,18 +151,23 @@ if __name__ == "__main__":
         shutil.rmtree(OUT)
     (OUT / "downloads").mkdir(parents=True)
     packages()
-    for file in ['site.js','site.css','choose.js']:
+    for file in ['site.js','site.css','choose.js','wishlist.js']:
         shutil.copyfile(HERE / file, OUT / file)
     shutil.copyfile(HERE.parent / 'receiver/packaging/assets/touchmic.png', OUT / 'touchmic.png')
     (OUT / "logo.svg").write_text(LOGO)
     (OUT / "wave.svg").write_text(wave())
     (OUT / "index.html").write_text(page("en", root=True))
+    (OUT / 'wishlist').mkdir()
+    (OUT / 'wishlist/index.html').write_text(signup('en', root=True))
     for code in LANGUAGES:
-        (OUT / code).mkdir()
+        (OUT / code / 'wishlist').mkdir(parents=True)
+        (OUT / code / 'wishlist/index.html').write_text(signup(code))
+
         (OUT / code / "privacy").mkdir()
         (OUT / code / "privacy/index.html").write_text(policy(code, LANGUAGES))
         (OUT / code / "index.html").write_text(page(code))
     urls = [HOST + '/'] + [f'{HOST}/{key}/' for key in LANGUAGES]
+    urls += [HOST + "/" + key + "/wishlist/" for key in LANGUAGES]
     (OUT / "sitemap.xml").write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
                                     ''.join(f'<url><loc>{url}</loc></url>' for url in urls) + '</urlset>')
     (OUT / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {HOST}/sitemap.xml\n")

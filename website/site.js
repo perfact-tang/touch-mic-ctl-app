@@ -7,11 +7,11 @@ function showNav(open) {
   nav.classList.toggle('open', open)
 }
 
-menu.addEventListener('click', () => {
+menu?.addEventListener('click', () => {
   showNav(menu.getAttribute('aria-expanded') !== 'true')
 })
 document.addEventListener('click', event => {
-  if (!menu.contains(event.target)) showNav(false)
+  if (menu && !menu.contains(event.target)) showNav(false)
   if (!language.contains(event.target)) language.open = false
 })
 document.addEventListener('keydown', event => {
@@ -19,7 +19,7 @@ document.addEventListener('keydown', event => {
   if (language.open) {
     language.open = false
     language.querySelector('summary').focus()
-  } else if (nav.classList.contains('open')) {
+  } else if (nav?.classList.contains('open')) {
     showNav(false)
     menu.focus()
   }
