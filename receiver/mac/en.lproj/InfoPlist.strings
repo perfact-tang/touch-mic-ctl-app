@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "Receive audio, text and Fn key presses from a paired phone over Bluetooth.";
+"NSBluetoothPeripheralUsageDescription" = "Connect to TouchMic over Bluetooth.";

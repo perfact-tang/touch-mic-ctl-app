@@ -1,0 +1,340 @@
+#import "Language.h"
+#import <Cocoa/Cocoa.h>
+#import <IOBluetooth/IOBluetooth.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <CoreAudio/CoreAudio.h>
+
+#import <ApplicationServices/ApplicationServices.h>
+#import "InputSwitch.h"
+
+typedef NS_ENUM(int, Request) { Waiting, Text, Function, Finished };
+
+static void sendFn(int count) {
+    CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0x3f, true);
+    CGEventRef up = CGEventCreateKeyboardEvent(NULL, 0x3f, false);
+    if (down && up) {
+        CGEventSetType(down,kCGEventFlagsChanged);
+        CGEventSetFlags(down,kCGEventFlagMaskSecondaryFn);
+        CGEventSetType(up,kCGEventFlagsChanged);
+        CGEventSetFlags(up,0);
+        CGEventPost(kCGHIDEventTap,down);
+        CGEventPost(kCGHIDEventTap,up);
+    }
+    if (down) CFRelease(down);
+    if (up) CFRelease(up);
+    if (count > 1) dispatch_after(dispatch_time(DISPATCH_TIME_NOW,80*NSEC_PER_MSEC),
+        dispatch_get_main_queue(), ^{ sendFn(count-1); });
+}
+
+@interface Receiver : NSObject <NSApplicationDelegate, IOBluetoothRFCOMMChannelDelegate> {
+    IOBluetoothSDPServiceRecord *record;
+    IOBluetoothUserNotification *notification;
+    IOBluetoothRFCOMMChannel *link;
+    NSMutableData *incoming;
+    AudioQueueRef audio;
+    NSMutableArray<NSData *> *buffers;
+    NSStatusItem *status;
+    NSMenuItem *info;
+    NSString *statusKey;
+    NSTimer *timeout;
+    InputSwitch *inputSwitch;
+    BOOL heard;
+    Request request;
+    int previous, frames;
+}
+@end
+
+@implementation Receiver
+- (void)display:(NSString *)key live:(BOOL)live {
+    statusKey = key;
+    NSString *message = TM(key);
+    status.button.title = live ? @"● TouchMic" : @"TouchMic";
+    status.button.toolTip = message;
+    info.title = message;
+    NSLog(@"%@", message);
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    inputSwitch = [InputSwitch new];
+    status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    [self rebuildMenu];
+    [self listen];
+}
+
+- (void)rebuildMenu {
+    NSMenu *menu = [[NSMenu alloc] init];
+    info = [menu addItemWithTitle:TM(@"starting") action:nil keyEquivalent:@""];
+    [menu addItemWithTitle:TM(@"input") action:nil keyEquivalent:@""];
+    [menu addItem:[NSMenuItem separatorItem]];
+    if (!LoopbackUID()) {
+        [menu addItemWithTitle:TM(@"driver") action:@selector(driver) keyEquivalent:@""].target = self;
+    }
+    [menu addItemWithTitle:TM(@"open_sound") action:@selector(soundSettings) keyEquivalent:@""].target = self;
+    NSMenuItem *language = [menu addItemWithTitle:TM(@"language") action:nil keyEquivalent:@""];
+    NSMenu *options = [[NSMenu alloc] initWithTitle:language.title];
+    NSArray *codes = @[@"system", @"zh-Hans", @"ja", @"en"];
+    NSArray *titles = @[TM(@"system"), @"简体中文", @"日本語", @"English"];
+    for (NSUInteger i = 0; i < codes.count; i++) {
+        NSMenuItem *choice = [options addItemWithTitle:titles[i] action:@selector(selectLanguage:) keyEquivalent:@""];
+        choice.target = self;
+        choice.representedObject = codes[i];
+        choice.state = [codes[i] isEqual:InterfaceChoice()] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    language.submenu = options;
+    [menu addItemWithTitle:TM(@"restart") action:@selector(listen) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:TM(@"quit") action:@selector(terminate:) keyEquivalent:@"q"];
+    status.menu = menu;
+    if (statusKey) status.button.toolTip = info.title = TM(statusKey);
+}
+
+- (void)selectLanguage:(NSMenuItem *)sender {
+    [NSUserDefaults.standardUserDefaults setObject:sender.representedObject forKey:@"TouchMicLanguage"];
+    [self rebuildMenu];
+    [inputSwitch refreshLanguage];
+}
+
+- (void)driver {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://existential.audio/blackhole/"]];
+}
+
+- (void)soundSettings {
+    [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.Sound-Settings.extension"]];
+}
+
+- (void)shutdown {
+    [self disconnect];
+    [notification unregister];
+    notification = nil;
+    [record removeServiceRecord];
+    record = nil;
+}
+
+- (void)applicationWillTerminate:(NSNotification *)note { [self shutdown]; }
+
+- (void)listen {
+    [self shutdown];
+    [self display:@"bt_start" live:NO];
+    uuid_t raw;
+    [[[NSUUID alloc] initWithUUIDString:@"a94845f2-540e-4f93-b3e0-a575fb9b1e13"] getUUIDBytes:raw];
+    NSData *uuid = [NSData dataWithBytes:raw length:16];
+    // Avoid immediately reusing a stale macOS channel after a process restart.
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSInteger last = [defaults integerForKey:@"lastChannel"];
+    NSInteger requested = last >= 18 && last < 29 ? last + 1 : 18;
+    NSDictionary *port = @{@"DataElementType":@1, @"DataElementSize":@1, @"DataElementValue":@(requested)};
+    record = [IOBluetoothSDPServiceRecord publishedServiceRecordWithDictionary:@{
+        @"0001": @[uuid],
+        @"0004": @[@[[IOBluetoothSDPUUID uuid16:0x0100]], @[[IOBluetoothSDPUUID uuid16:0x0003],port]],
+        @"0005": @[[IOBluetoothSDPUUID uuid16:0x1002]],
+        @"0100": @"TouchMic Audio"
+    }];
+    BluetoothRFCOMMChannelID channel = 0;
+    if (record && [record getRFCOMMChannelID:&channel] == kIOReturnSuccess && channel) {
+        [defaults setInteger:channel forKey:@"lastChannel"];
+        NSLog(@"TouchMic RFCOMM channel %d",channel);
+        notification = [IOBluetoothRFCOMMChannel registerForChannelOpenNotifications:self
+            selector:@selector(opened:channel:) withChannelID:channel
+            direction:kIOBluetoothUserNotificationChannelDirectionIncoming];
+    }
+    if (!notification) {
+        [self display:@"bt_error" live:NO];
+        return;
+    }
+    [self display:LoopbackUID() ? @"ready" : @"text_only" live:NO];
+}
+
+- (void)disconnect {
+    [timeout invalidate];
+    timeout = nil;
+    IOBluetoothRFCOMMChannel *old = link;
+    link = nil;
+    [old setDelegate:nil];
+    if (old.isOpen) [old closeChannel];
+    incoming = nil;
+    if (audio) {
+        AudioQueueRef queue = audio;
+        audio = NULL;
+        // Dispose waits for outstanding main-queue callbacks. Waiting on that same
+        // queue would freeze Bluetooth and the menu bar after the first session.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            AudioQueueDispose(queue, true);
+        });
+    }
+    [inputSwitch stop];
+    request = Waiting;
+    heard = NO;
+    buffers = nil;
+    frames = previous = 0;
+}
+
+- (BOOL)prepareAudio {
+    NSString *uid = LoopbackUID();
+    if (!uid) return NO;
+    AudioStreamBasicDescription fmt = {48000, kAudioFormatLinearPCM,
+        kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
+    buffers = [NSMutableArray new];
+    __weak Receiver *owner = self;
+    OSStatus err = AudioQueueNewOutputWithDispatchQueue(&audio, &fmt, 0,
+        dispatch_get_main_queue(), ^(AudioQueueRef q, AudioQueueBufferRef b) {
+            [owner fill:q buffer:b];
+        });
+    if (err) return NO;
+    CFStringRef device = (__bridge CFStringRef)uid;
+    if (AudioQueueSetProperty(audio, kAudioQueueProperty_CurrentDevice, &device, sizeof(device))) return NO;
+    // Feed the queue continuously, even while the phone is negotiating or
+    // Bluetooth is between bursts. Never let the output run out of buffers.
+    for (int i=0; i<3; i++) {
+        AudioQueueBufferRef b;
+        if (AudioQueueAllocateBuffer(audio,3840,&b)) return NO;
+        memset(b->mAudioData,0,3840);
+        b->mAudioDataByteSize = 3840;
+        if (AudioQueueEnqueueBuffer(audio,b,0,NULL)) return NO;
+    }
+    return AudioQueueStart(audio,NULL) == noErr;
+}
+
+- (void)fill:(AudioQueueRef)queue buffer:(AudioQueueBufferRef)b {
+    if (queue != audio) return;
+    NSData *data = buffers.firstObject;
+    if (data) {
+        memcpy(b->mAudioData, data.bytes, 3840);
+        [buffers removeObjectAtIndex:0];
+    } else {
+        memset(b->mAudioData,0,3840);
+    }
+    b->mAudioDataByteSize = 3840;
+    if (AudioQueueEnqueueBuffer(queue,b,0,NULL)) {
+        [self disconnect];
+        [self display:@"output_error" live:NO];
+        return;
+    }
+    if (!data) return;
+    if (++frames == 1) [self display:@"listening" live:YES];
+    if (!heard) {
+        static const uint8_t silence[3840] = {0};
+        if (memcmp(data.bytes, silence, sizeof(silence))) {
+            heard = YES;
+            [inputSwitch sound];
+        }
+    }
+    if (frames%10 == 0 && [link writeAsync:"\x06" length:1 refcon:NULL]) {
+        [self disconnect];
+        [self display:@"bt_lost" live:NO];
+    }
+}
+
+- (void)opened:(IOBluetoothUserNotification *)note channel:(IOBluetoothRFCOMMChannel *)newLink {
+    if (link || ![[newLink getDevice] isPaired]) { [newLink closeChannel]; return; }
+    link = newLink;
+    incoming = [NSMutableData data];
+    timeout = [NSTimer timerWithTimeInterval:5 target:self selector:@selector(expired:) userInfo:nil repeats:NO];
+    [NSRunLoop.mainRunLoop addTimer:timeout forMode:NSRunLoopCommonModes];
+    if ([link setDelegate:self] != kIOReturnSuccess) [self disconnect];
+    else NSLog(@"TouchMic RFCOMM connected");
+}
+
+- (void)expired:(NSTimer *)timer {
+    [self disconnect];
+    [self display:@"timeout" live:NO];
+}
+
+- (void)rfcommChannelClosed:(IOBluetoothRFCOMMChannel *)channel {
+    if (link != channel) return;
+    BOOL wasAudio = audio != NULL;
+    [self disconnect];
+    if (wasAudio) [self display:@"idle" live:NO];
+}
+
+- (BOOL)enqueue:(const uint8_t *)data {
+    // One 20 ms frame, 16 kHz mono PCM16 to 48 kHz stereo PCM16.
+    NSMutableData *samples = [NSMutableData dataWithLength:3840];
+    int16_t *out = samples.mutableBytes;
+    for (int i=0; i<640; i+=2) {
+        int sample = (int16_t)(data[i] | data[i+1]<<8);
+        for (int n=1; n<=3; n++) {
+            int16_t value = (previous*(3-n)+sample*n)/3;
+            *out++ = value;
+            *out++ = value;
+        }
+        previous = sample;
+    }
+    if (buffers.count >= 8) [buffers removeObjectAtIndex:0];
+    [buffers addObject:samples];
+    return YES;
+}
+
+- (BOOL)stage:(NSString *)text {
+    NSPasteboard *board = NSPasteboard.generalPasteboard;
+    [board prepareForNewContentsWithOptions:NSPasteboardContentsCurrentHostOnly];
+    return [board setString:text forType:NSPasteboardTypeString];
+}
+
+- (void)readCommand {
+    if (!incoming.length || request == Finished) return;
+    char *response;
+    if (request == Text) {
+        if (incoming.length < 4) return;
+        uint32_t size = OSSwapBigToHostInt32(*(const uint32_t *)incoming.bytes);
+        if (!size || size > 16384 || incoming.length > 4+size) { [self disconnect]; return; }
+        if (incoming.length < 4+size) return;
+        const void *bytes = (const uint8_t *)incoming.bytes + 4;
+        NSString *value = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
+        if (!value.length || memchr(bytes,0,size) || ![self stage:value]) { [self disconnect]; return; }
+        response = "TMC1PST!";
+    } else {
+        uint8_t count = *(const uint8_t *)incoming.bytes;
+        if (incoming.length != 1 || count < 1 || count > 20) { [self disconnect]; return; }
+        if (CGPreflightPostEventAccess()) {
+            sendFn(count);
+            response = "TMC1OK!!";
+        } else {
+            response = "TMC1AX!!";
+            dispatch_async(dispatch_get_main_queue(), ^{ CGRequestPostEventAccess(); });
+        }
+    }
+    request = Finished;
+    incoming.length = 0;
+    if ([link writeAsync:response length:8 refcon:NULL]) [self disconnect];
+}
+
+- (void)rfcommChannelData:(IOBluetoothRFCOMMChannel *)channel data:(void *)data length:(size_t)length {
+    if (channel != link) return;
+    [incoming appendBytes:data length:length];
+    timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:4];
+    if (!audio && request == Waiting) {
+        if (incoming.length < 8) return;
+        if (!memcmp(incoming.bytes,"TMC1TXT!",8)) request = Text;
+        else if (!memcmp(incoming.bytes,"TMC1FUN!",8)) request = Function;
+        else if (memcmp(incoming.bytes,"TMC1MIC!",8)) { [self disconnect]; return; }
+        else if (![self prepareAudio]) {
+            [self disconnect];
+            [self display:@"open_error" live:NO];
+            return;
+        }
+        if (audio) [inputSwitch start];
+        [incoming replaceBytesInRange:NSMakeRange(0,8) withBytes:NULL length:0];
+        if ([link writeAsync:audio ? "TMC1RDY!" : "TMC1INP!" length:8 refcon:NULL]) { [self disconnect]; return; }
+    }
+    if (request != Waiting) { [self readCommand]; return; }
+    while (incoming.length >= 644) {
+        const uint8_t *p = incoming.bytes;
+        if (memcmp(p,"PCM!",4) || ![self enqueue:p+4]) {
+            [self disconnect];
+            [self display:@"interrupted" live:NO];
+            return;
+        }
+        [incoming replaceBytesInRange:NSMakeRange(0,644) withBytes:NULL length:0];
+    }
+}
+@end
+
+int main(void) {
+    @autoreleasepool {
+        NSApplication *app = NSApplication.sharedApplication;
+        Receiver *receiver = [Receiver new];
+        app.delegate = receiver;
+        [app run];
+        [receiver shutdown];
+    }
+    return 0;
+}

@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "ペアリングしたスマホから Bluetooth で音声、テキスト、Fn キーの操作を受信します。";
+"NSBluetoothPeripheralUsageDescription" = "Bluetooth で TouchMic に接続します。";

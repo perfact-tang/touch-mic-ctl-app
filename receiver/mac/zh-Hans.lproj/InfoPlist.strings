@@ -1,0 +1,2 @@
+"NSBluetoothAlwaysUsageDescription" = "通过蓝牙接收已配对手机的实时音频、文字和 Fn 按键。";
+"NSBluetoothPeripheralUsageDescription" = "通过蓝牙连接 TouchMic。";
