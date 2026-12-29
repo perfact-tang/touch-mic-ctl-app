@@ -20,8 +20,8 @@ android {
         applicationId = "com.vibecodingjapan.touchmicctl"
         minSdk = 28
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.5.0"
     }
     val storePath = prop("TOUCHMIC_STORE_FILE")
     val uploadSigning = if (storePath != null && rootProject.file(storePath).isFile) {

@@ -69,6 +69,11 @@
     <string name="platform">"パソコンの OS"</string>
     <string name="speed">"ポインタの速度"</string>
     <string name="natural">"ナチュラルスクロール"</string>
+    <string name="scroll_direction">"2本指スクロール方向"</string>
+    <string name="scroll_natural_option">"上スワイプで下へ"</string>
+    <string name="scroll_reverse_option">"上スワイプで上へ"</string>
+    <string name="scroll_natural_hint">"ナチュラルスクロール：上にスワイプすると画面が下へ進みます。Mac/Windows と逆の場合は切り替えてください。"</string>
+    <string name="scroll_reverse_hint">"逆方向スクロール：上にスワイプすると画面が上へ進みます（従来のホイール方向）。Mac/Windows と逆の場合は切り替えてください。"</string>
     <string name="shortcuts">"ショートカット"</string>
     <string name="shortcut_hint">"1・2 番は長押しで編集、3 番は長押しで連続入力、4 番は長押しで切り替えます。すべてのキーをここで編集できます。"</string>
     <string name="fourth_active">" · 4 番に表示中"</string>

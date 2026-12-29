@@ -85,7 +85,11 @@ fun TouchMic(app: MainActivity) {
         }
         val shot = app.screenshotBytes
         if (app.screenshotFullscreen && shot != null) {
-            FullscreenScreenshotDialog(shot, onSave = app::saveScreenshotToGallery) {
+            FullscreenScreenshotDialog(
+                bytes = shot,
+                saving = app.screenshotSaving,
+                onSave = app::saveScreenshotToGallery
+            ) {
                 app.screenshotFullscreen = false
             }
         }
@@ -94,7 +98,7 @@ fun TouchMic(app: MainActivity) {
 }
 
 @Composable
-private fun FullscreenScreenshotDialog(bytes: ByteArray, onSave: () -> Unit, onClose: () -> Unit) {
+private fun FullscreenScreenshotDialog(bytes: ByteArray, saving: Boolean, onSave: () -> Unit, onClose: () -> Unit) {
     val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
     var scale by remember(bytes) { mutableFloatStateOf(1f) }
     var offset by remember(bytes) { mutableStateOf(Offset.Zero) }
@@ -119,7 +123,7 @@ private fun FullscreenScreenshotDialog(bytes: ByteArray, onSave: () -> Unit, onC
                 Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(onClick = onSave) {
+                FilledTonalButton(onClick = onSave, enabled = !saving) {
                     Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(tr(R.string.save))

@@ -69,6 +69,11 @@
     <string name="platform">"Computer OS"</string>
     <string name="speed">"Pointer speed"</string>
     <string name="natural">"Natural scrolling"</string>
+    <string name="scroll_direction">"Two-finger scroll direction"</string>
+    <string name="scroll_natural_option">"Swipe up → Down"</string>
+    <string name="scroll_reverse_option">"Swipe up → Up"</string>
+    <string name="scroll_natural_hint">"Natural scrolling: swiping up moves content up to scroll down. Switch if your Mac/Windows scrolls the opposite way."</string>
+    <string name="scroll_reverse_hint">"Reverse scrolling: swiping up scrolls the page up (classic wheel). Switch if your Mac/Windows scrolls the opposite way."</string>
     <string name="shortcuts">"Shortcuts"</string>
     <string name="shortcut_hint">"Hold buttons 1 and 2 to edit, 3 to repeat, or 4 to switch shortcuts. Edit any button below."</string>
     <string name="fourth_active">" · Button 4"</string>

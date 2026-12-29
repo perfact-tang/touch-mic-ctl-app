@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     var screenshotLoading by mutableStateOf(false)
     var screenshotError by mutableIntStateOf(0)
     var screenshotFullscreen by mutableStateOf(false)
+    var screenshotSaving by mutableStateOf(false)
     val mic = Microphone {
         micError = it
         if (foreground) page = Page.MIC
@@ -533,33 +534,45 @@ class MainActivity : ComponentActivity() {
 
     fun saveScreenshotToGallery() {
         val data = screenshotBytes ?: return
+        if (screenshotSaving) return
+        screenshotSaving = true
         val isPng = data.size >= 4 && data[0] == 0x89.toByte() && data[1] == 0x50.toByte()
         val ext = if (isPng) "png" else "jpg"
         val mime = if (isPng) "image/png" else "image/jpeg"
         val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
         val name = "TouchMic-$stamp.$ext"
         lifecycleScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    val values = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                        put(MediaStore.Images.Media.MIME_TYPE, mime)
-                        if (Build.VERSION.SDK_INT >= 29) {
-                            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TouchMic")
-                            put(MediaStore.Images.Media.IS_PENDING, 1)
+            val ok = try {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                            put(MediaStore.Images.Media.MIME_TYPE, mime)
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TouchMic")
+                                put(MediaStore.Images.Media.IS_PENDING, 1)
+                            }
                         }
-                    }
-                    val uri = checkNotNull(contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
-                    checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(data) }
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        values.clear()
-                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                        contentResolver.update(uri, values, null, null)
-                    }
-                    true
-                }.getOrDefault(false)
+                        val uri = checkNotNull(contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+                        checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(data) }
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            values.clear()
+                            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                            contentResolver.update(uri, values, null, null)
+                        }
+                        true
+                    }.getOrDefault(false)
+                }
+            } finally {
+                screenshotSaving = false
             }
-            message(if (ok) uiText(R.string.screenshot_saved) else uiText(R.string.write_failed))
+            if (ok) {
+                message(uiText(R.string.screenshot_saved))
+                screenshotFullscreen = false
+                if (page == Page.SCREENSHOT) page = null
+            } else {
+                message(uiText(R.string.write_failed))
+            }
         }
     }
 

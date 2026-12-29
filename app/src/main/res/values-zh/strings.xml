@@ -69,6 +69,11 @@
     <string name="platform">"电脑系统"</string>
     <string name="speed">"指针速度"</string>
     <string name="natural">"自然滚动"</string>
+    <string name="scroll_direction">"双指滚动方向"</string>
+    <string name="scroll_natural_option">"上滑向下滚"</string>
+    <string name="scroll_reverse_option">"上滑向上滚"</string>
+    <string name="scroll_natural_hint">"自然滚动：双指上滑时页面向下滚动（内容随手指上移）。若与当前电脑方向相反，可切换为“上滑向上滚”。"</string>
+    <string name="scroll_reverse_hint">"反向滚动：双指上滑时页面向上滚动（传统鼠标滚轮方向）。若与当前电脑方向相反，可切换为“上滑向下滚”。"</string>
     <string name="shortcuts">"快捷键"</string>
     <string name="shortcut_hint">"长按前两键可编辑。第 3 键按住连发，长按第 4 键切换常用键。所有按键都能在这里编辑。"</string>
     <string name="fourth_active">"  ·  当前第 4 键"</string>

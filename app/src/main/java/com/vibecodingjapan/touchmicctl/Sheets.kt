@@ -632,7 +632,22 @@ private fun Settings(app: MainActivity) {
     }
     Slider(speed, onValueChange = { speed = it }, valueRange = 25f..250f, steps = 44,
         onValueChangeFinished = { app.save(p.copy(speed = speed.toInt())) })
-    Toggle(tr(R.string.natural), p.natural) { app.save(p.copy(natural = it)) }
+    Caption(tr(R.string.scroll_direction))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FilterChip(
+            selected = p.natural,
+            onClick = { if (!p.natural) app.save(p.copy(natural = true)) },
+            label = { Text(tr(R.string.scroll_natural_option), maxLines = 1) },
+            modifier = Modifier.weight(1f)
+        )
+        FilterChip(
+            selected = !p.natural,
+            onClick = { if (p.natural) app.save(p.copy(natural = false)) },
+            label = { Text(tr(R.string.scroll_reverse_option), maxLines = 1) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+    Note(if (p.natural) tr(R.string.scroll_natural_hint) else tr(R.string.scroll_reverse_hint))
     Caption(tr(R.string.shortcuts))
     Note(tr(R.string.shortcut_hint))
     p.keys.forEachIndexed { i, k ->
@@ -783,7 +798,11 @@ private fun ScreenshotSheet(app: MainActivity) {
                     Spacer(Modifier.width(6.dp))
                     Text(tr(R.string.view))
                 }
-                Button(onClick = app::saveScreenshotToGallery, modifier = Modifier.weight(1f)) {
+                Button(
+                    onClick = app::saveScreenshotToGallery,
+                    enabled = !app.screenshotSaving,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(tr(R.string.save))
