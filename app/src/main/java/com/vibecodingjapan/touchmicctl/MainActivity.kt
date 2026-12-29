@@ -53,11 +53,9 @@ class MainActivity : ComponentActivity() {
     var micError by mutableIntStateOf(0)
     private var exportJson: String? = null
     private var requestedHost: String? = null
-    private var reconnect = false
-    private var resumeAddress: String? = null
-    private var resumeWifi: WifiHost? = null
     private var foreground = false
     val commands = Commands()
+    val updater by lazy { AppUpdateManager(this) }
     var keyboardMode by mutableStateOf(false)
         private set
     var draft by mutableStateOf("")
@@ -204,6 +202,7 @@ class MainActivity : ComponentActivity() {
                 .onFailure { message(uiText(R.string.read_failed)) }
         }
         selected = prefs.getString("selected", TEMPLATE)?.takeIf { it in profiles } ?: TEMPLATE
+        updater.checkOnStartup()
         setContent {
             val config = androidx.compose.ui.platform.LocalConfiguration.current
             val words = remember(config, language) { localizedResources(language) }
@@ -214,22 +213,24 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
-        if (reconnect && allowed() && pad.powered) pad.start(resumeAddress)
-        resumeWifi?.let { wifi.connect(it) }
-        resumeAddress = null
-        resumeWifi = null
-        reconnect = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updater.onHostResumed()
+    }
+
+    override fun onDestroy() {
+        updater.close()
+        super.onDestroy()
     }
 
     override fun onStop() {
         foreground = false
         commands.cancel()
         mic.stop()
-        resumeAddress = pad.active?.address
-        resumeWifi = wifi.active
-        reconnect = pad.enabled
         if (pad.enabled) pad.stop()
-        if (wifi.active != null) wifi.disconnect(silent = true)
+        if (wifi.active != null || wifi.pending != null) wifi.disconnect(silent = true)
         super.onStop()
     }
 

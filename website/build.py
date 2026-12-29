@@ -1,6 +1,8 @@
 """Build the public site from a verified, desktop-only release."""
 import hashlib
+import json
 from pathlib import Path
+import re
 import shutil
 import zipfile
 
@@ -55,6 +57,45 @@ def packages():
             dest.write_bytes(package)
         sums.append(f'{digest}  {dest.name}\n')
     (OUT / 'downloads' / CHECKS).write_text(''.join(sums))
+
+def app_releases():
+    gradle = (HERE.parent / 'app/build.gradle.kts').read_text(encoding='utf-8')
+    code_match = re.search(r'versionCode\s*=\s*(\d+)', gradle)
+    name_match = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
+    version_code = int(code_match.group(1)) if code_match else 0
+    version_name = name_match.group(1) if name_match else VERSION
+    candidates = [
+        DIST / f'TouchMic-{version_name}.apk',
+        DIST / f'TouchMic-{version_name}-preview.apk',
+    ]
+    apk_src = next((p for p in candidates if p.exists()), None)
+    if apk_src is None or version_code <= 0:
+        return
+    rel_dir = OUT / 'app_releases'
+    rel_dir.mkdir(parents=True, exist_ok=True)
+    dest_apk = rel_dir / apk_src.name
+    apk_bytes = apk_src.read_bytes()
+    dest_apk.write_bytes(apk_bytes)
+    apk_sha = hashlib.sha256(apk_bytes).hexdigest()
+    meta = {
+        'versionCode': version_code,
+        'versionName': version_name,
+        'apkPath': f'app_releases/{dest_apk.name}',
+        'downloadUrl': f'{HOST}/app_releases/{dest_apk.name}',
+        'sha256': apk_sha,
+        'releaseNotes': '',
+    }
+    notes_file = DIST / 'app-release-notes.json'
+    if notes_file.exists():
+        try:
+            extra = json.loads(notes_file.read_text(encoding='utf-8'))
+            if isinstance(extra, dict):
+                for k in ('releaseNotes', 'releaseNotesZh', 'releaseNotesJa', 'releaseNotesEn'):
+                    if isinstance(extra.get(k), str):
+                        meta[k] = extra[k]
+        except ValueError:
+            pass
+    (rel_dir / 'latest.json').write_text(json.dumps(meta, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 def receiver(t, i, symbol, title, filename):
     filename = download_name(filename)
@@ -151,6 +192,7 @@ if __name__ == "__main__":
         shutil.rmtree(OUT)
     (OUT / "downloads").mkdir(parents=True)
     packages()
+    app_releases()
     for file in ['site.js','site.css','choose.js','wishlist.js']:
         shutil.copyfile(HERE / file, OUT / file)
     shutil.copyfile(HERE.parent / 'receiver/packaging/assets/touchmic.png', OUT / 'touchmic.png')

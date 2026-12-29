@@ -131,15 +131,7 @@ class BluetoothPad(
                             }
                             nearby = nearby - device
                             if (!requested && !isComputer(device)) return
-                            if (active != null) {
-                                pairingHint = if (active == device) 0 else R.string.pair_done
-                                return
-                            }
-                            pairingHint = R.string.pair_wait
-                            timer.postDelayed({
-                                pairingHint = 0
-                                if (ready && pending == null && active == null && device in paired) connect(device)
-                            }, 1400)
+                            pairingHint = if (active == device) 0 else R.string.pair_done
                         }
                         BluetoothDevice.BOND_NONE -> if (requested) {
                             timer.removeCallbacks(bondTimeout)
@@ -161,7 +153,7 @@ class BluetoothPad(
         connected = proxy?.connectedDevices.orEmpty()
     }
 
-    fun start(resumeAddress: String? = null) {
+    fun start() {
         if (enabled || adapter == null || !powered) return
         enabled = true
         error = 0
@@ -185,7 +177,7 @@ class BluetoothPad(
                 proxy = hid
                 val info = BluetoothHidDeviceAppSdpSettings("TouchMic", "Keyboard and pointer",
                     "VibeCodingJapan", BluetoothHidDevice.SUBCLASS1_COMBO, Reports.descriptor)
-                if (!hid.registerApp(info, null, null, context.mainExecutor, callbacks(session, hid, resumeAddress)))
+                if (!hid.registerApp(info, null, null, context.mainExecutor, callbacks(session, hid)))
                     fail(R.string.hid_failed)
             }
             override fun onServiceDisconnected(profile: Int) {
@@ -199,16 +191,12 @@ class BluetoothPad(
         }, 8000)
     }
 
-    private fun callbacks(session: Int, hid: BluetoothHidDevice, resumeAddress: String?) = object : BluetoothHidDevice.Callback() {
+    private fun callbacks(session: Int, hid: BluetoothHidDevice) = object : BluetoothHidDevice.Callback() {
         override fun onAppStatusChanged(plugged: BluetoothDevice?, registered: Boolean) {
             if (session != generation) return
             if (!registered) return fail(R.string.hid_unregistered)
             ready = true
             refresh()
-            connected.firstOrNull()?.let { select(it) }
-            if (resumeAddress != null && active == null) {
-                paired.firstOrNull { it.address == resumeAddress }?.let { connect(it) }
-            }
         }
 
         override fun onConnectionStateChanged(device: BluetoothDevice, state: Int) {
@@ -217,7 +205,7 @@ class BluetoothPad(
             when (state) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     if (device !in connected) connected = connected + device
-                    if (pending == device || (pending == null && active == null)) select(device)
+                    if (pending == device) select(device)
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     connected = connected - device
@@ -299,18 +287,24 @@ class BluetoothPad(
         pending = null
         switchingFrom = null
         refresh()
-        select(connected.firstOrNull())
         pairingHint = R.string.connection_failed
         notify(pairingHint)
+    }
+
+    fun cancelConnect() {
+        val target = pending ?: return
+        connectionAttempt++
+        pending = null
+        switchingFrom = null
+        proxy?.disconnect(target)
+        refresh()
     }
 
     fun disconnect() {
         val old = active ?: return
         select(null)
-        if (proxy?.disconnect(old) != true) {
-            refresh()
-            if (old in connected) select(old)
-        }
+        proxy?.disconnect(old)
+        refresh()
     }
 
     fun release() {

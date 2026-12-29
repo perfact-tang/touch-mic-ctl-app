@@ -89,6 +89,7 @@ fun TouchMic(app: MainActivity) {
                 app.screenshotFullscreen = false
             }
         }
+        AppUpdateDialogs(app)
     }
 }
 

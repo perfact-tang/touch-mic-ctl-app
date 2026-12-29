@@ -59,8 +59,21 @@ class WifiPad(
 
     fun savedToken(hostId: String): String? = prefs.getString("tok_$hostId", null)
 
+    fun lastHost(hostId: String, name: String, os: SystemType): WifiHost? {
+        val ip = prefs.getString("ip_$hostId", null) ?: return null
+        val port = prefs.getInt("port_$hostId", CONTROL_PORT)
+        return WifiHost(hostId, name, ip, port, os)
+    }
+
     private fun saveToken(hostId: String, token: String) {
         prefs.edit().putString("tok_$hostId", token).apply()
+    }
+
+    private fun saveLastEndpoint(host: WifiHost) {
+        prefs.edit()
+            .putString("ip_${host.id}", host.host)
+            .putInt("port_${host.id}", host.port)
+            .apply()
     }
 
     private fun clearToken(hostId: String) {
@@ -225,6 +238,7 @@ class WifiPad(
                 inp.readFully(tokBytes)
                 val issuedToken = tokBytes.decodeToString()
                 saveToken(host.id, issuedToken)
+                saveLastEndpoint(host)
 
                 if (connGeneration != gen) {
                     runCatching { s.close() }
