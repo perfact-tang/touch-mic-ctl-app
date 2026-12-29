@@ -228,4 +228,22 @@
     <string name="privacy">Privacy policy</string>
     <string name="privacy_error">Open in your browser:</string>
     <string name="privacy_url">https://touch-mic-ctl-app.web.app/en/privacy/</string>
+    <string name="wifi_section">"Wi-Fi LAN control"</string>
+    <string name="wifi_hint">"Enable “Allow Wi-Fi scan” on your computer on the same Wi-Fi network."</string>
+    <string name="wifi_scan_btn">"Scan Wi-Fi devices"</string>
+    <string name="wifi_stop_scan">"Stop Wi-Fi scan"</string>
+    <string name="wifi_scan_sub">"Find computers on the same LAN"</string>
+    <string name="wifi_active_detail">"Wi-Fi active · Tap to disconnect"</string>
+    <string name="wifi_connected_badge">"%1$s · Wi-Fi"</string>
+    <string name="wifi_none_found">"No computers found on Wi-Fi. Check that “Allow Wi-Fi scan” is on, or enter the IP below."</string>
+    <string name="wifi_manual_ip">"Connect by IP"</string>
+    <string name="wifi_ip_label">"Computer IP address (e.g. 192.168.1.10)"</string>
+    <string name="wifi_connect_btn">"Connect"</string>
+    <string name="wifi_pin_title">"Enter PIN for %1$s"</string>
+    <string name="wifi_pin_hint">"Enter the 6-digit PIN shown in TouchMic Receiver on your computer."</string>
+    <string name="wifi_pin_label">"6-digit PIN"</string>
+    <string name="wifi_pin_needed">"Enter the 6-digit PIN from your computer."</string>
+    <string name="wifi_pin_wrong">"Incorrect PIN. Check TouchMic on your computer and try again."</string>
+    <string name="wifi_scan_failed">"Could not scan Wi-Fi. Check your network connection."</string>
+    <string name="wifi_connect_failed">"Could not connect over Wi-Fi. Check that the receiver is running on the same network."</string>
 </resources>

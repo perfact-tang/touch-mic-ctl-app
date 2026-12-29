@@ -6,10 +6,13 @@ import android.bluetooth.BluetoothSocket
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.*
+import java.io.Closeable
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -44,7 +47,7 @@ object CommandProtocol {
 
 @SuppressLint("MissingPermission")
 class Commands {
-    private var socket: BluetoothSocket? = null
+    private var socket: Closeable? = null
     private val main = Handler(Looper.getMainLooper())
     var busy by mutableStateOf(false)
         private set
@@ -72,6 +75,34 @@ class Commands {
             val reply = runCatching {
                 connection.connect()
                 CommandProtocol.exchange(connection.inputStream, connection.outputStream, text, repeat)
+            }.getOrNull()
+            main.post { finish(reply) }
+        }
+    }
+
+    fun sendWifi(host: WifiHost, token: String, text: String?, repeat: Int, done: (String?) -> Unit) {
+        if (busy) return
+        val connection = Socket()
+        busy = true
+        socket = connection
+        fun finish(reply: String?) {
+            if (socket !== connection) return
+            cancel()
+            done(reply)
+        }
+        main.postDelayed({ finish(null) }, 10000)
+        thread(name = "TouchMic Wi-Fi input") {
+            val reply = runCatching {
+                connection.tcpNoDelay = true
+                connection.connect(InetSocketAddress(host.host, host.port), 5000)
+                connection.soTimeout = 8000
+                val out = connection.getOutputStream()
+                val tokBytes = token.toByteArray(Charsets.US_ASCII)
+                out.write((if (text != null) "TMC1WTXT" else "TMC1WFUN").toByteArray())
+                out.write(tokBytes.size)
+                out.write(tokBytes)
+                out.flush()
+                CommandProtocol.exchange(connection.getInputStream(), out, text, repeat)
             }.getOrNull()
             main.post { finish(reply) }
         }

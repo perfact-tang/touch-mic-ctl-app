@@ -25,3 +25,7 @@
 "sound" = "サウンド設定";
 "language" = "言語";
 "system" = "システムに合わせる";
+"wifi_allow" = "Wi-Fi スキャンを許可";
+"wifi_off" = "Wi-Fi オフ";
+"wifi_ready" = "Wi-Fi 待機中 · PIN %@";
+"wifi_connected" = "Wi-Fi 接続中 · %@";

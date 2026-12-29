@@ -16,6 +16,8 @@ import threading
 import time
 
 from touchmic import receive
+from wifi_input_linux import LinuxInjector
+from wifi_server import WifiServer
 
 UUID = "a94845f2-540e-4f93-b3e0-a575fb9b1e13"
 PATH = "/com/vibecodingjapan/touchmicctl/profile"
@@ -125,17 +127,26 @@ class Port:
 
 
 class Interface:
-    def __init__(self, glib, gtk, loop, mic, prompts):
+    def __init__(self, glib, gtk, loop, mic, prompts, indicator_module=None, on_wifi_toggle=None):
         self.glib, self.gtk, self.loop, self.mic = glib, gtk, loop, mic
         self.prompts = prompts
+        self.on_wifi_toggle = on_wifi_toggle
         self.dialog = self.pending = None
         self.generation = 0
         self.last_status = ("bt_ready", "")
+        self.last_wifi_status = ("wifi_off", "")
+        self.wifi_toggle = self.wifi_label = None
+        self.wifi_updating = False
+        self.tray = self.tray_menu = self.tray_status = self.tray_show = self.tray_quit = None
         if gtk:
             self.window = gtk.Window(title="TouchMic")
             self.window.set_icon_name("touchmic")
             self.window.set_default_size(420, 240)
-            self.window.connect("destroy", lambda *_: loop.quit())
+            self.setup_tray(indicator_module)
+            if self.tray is not None:
+                self.window.connect("delete-event", self.hide_to_tray)
+            else:
+                self.window.connect("destroy", lambda *_: loop.quit())
             box = gtk.Box(orientation=gtk.Orientation.VERTICAL, spacing=14, margin=24)
             self.window.add(box)
             title = gtk.Label()
@@ -153,6 +164,13 @@ class Interface:
             self.languages.connect("changed", self.change_language)
             picker.pack_end(self.languages, True, True, 0)
             box.add(picker)
+            wifi_row = gtk.Box(orientation=gtk.Orientation.HORIZONTAL, spacing=12)
+            self.wifi_toggle = gtk.CheckButton(label=tr("wifi_allow"))
+            self.wifi_toggle.connect("toggled", self._wifi_toggled)
+            wifi_row.pack_start(self.wifi_toggle, False, False, 0)
+            self.wifi_label = gtk.Label(label=tr("wifi_off"))
+            wifi_row.pack_end(self.wifi_label, False, False, 0)
+            box.add(wifi_row)
             button = self.bluetooth = gtk.Button(label=tr("open_bt"))
             button.connect("clicked", lambda *_: subprocess.Popen(["gnome-control-center","bluetooth"]))
             if shutil.which("gnome-control-center"):
@@ -161,6 +179,71 @@ class Interface:
         elif sys.stdin.isatty() and prompts:
             glib.io_add_watch(sys.stdin, glib.IO_IN, self.command)
 
+    def setup_tray(self, indicator_module=None):
+        gtk = self.gtk
+        menu = gtk.Menu()
+        status_item = gtk.MenuItem(label=tr(self.last_status[0]) + self.last_status[1])
+        status_item.set_sensitive(False)
+        show_item = gtk.MenuItem(label=tr("show_window"))
+        show_item.connect("activate", lambda *_: self.present_window())
+        quit_item = gtk.MenuItem(label=tr("quit"))
+        quit_item.connect("activate", lambda *_: self.quit())
+        menu.append(status_item)
+        menu.append(gtk.SeparatorMenuItem())
+        menu.append(show_item)
+        menu.append(quit_item)
+        menu.show_all()
+        self.tray_menu = menu
+        self.tray_status = status_item
+        self.tray_show = show_item
+        self.tray_quit = quit_item
+
+        if indicator_module is not None:
+            try:
+                ind = indicator_module.Indicator.new(
+                    "touchmic-receiver",
+                    "touchmic",
+                    indicator_module.IndicatorCategory.APPLICATION_STATUS,
+                )
+                ind.set_status(indicator_module.IndicatorStatus.ACTIVE)
+                ind.set_title("TouchMic")
+                ind.set_menu(menu)
+                self.tray = ind
+                return
+            except Exception:
+                pass
+
+        if hasattr(gtk, "StatusIcon"):
+            try:
+                icon = gtk.StatusIcon()
+                icon.set_from_icon_name("touchmic")
+                icon.set_tooltip_text("TouchMic")
+                icon.set_visible(True)
+                icon.connect("activate", lambda *_: self.present_window())
+                icon.connect(
+                    "popup-menu",
+                    lambda ico, button, activate_time: menu.popup(
+                        None, None, gtk.StatusIcon.position_menu, ico, button, activate_time
+                    ),
+                )
+                self.tray = icon
+            except Exception:
+                self.tray = None
+
+    def hide_to_tray(self, *_):
+        self.window.hide()
+        return True
+
+    def present_window(self):
+        self.window.show_all()
+        self.window.present()
+
+    def quit(self):
+        self.dismiss()
+        if self.gtk:
+            self.window.destroy()
+        self.loop.quit()
+
     def fill_languages(self):
         self.filling = True
         self.languages.remove_all()
@@ -168,6 +251,25 @@ class Interface:
             self.languages.append(code, label)
         self.languages.set_active_id(languages.choice)
         self.filling = False
+
+    def _wifi_toggled(self, button):
+        if self.wifi_updating or not self.on_wifi_toggle:
+            return
+        self.on_wifi_toggle(button.get_active())
+
+    def set_wifi_checked(self, active):
+        if self.wifi_toggle is not None:
+            self.wifi_updating = True
+            self.wifi_toggle.set_active(active)
+            self.wifi_updating = False
+
+    def show_wifi(self, key, suffix=""):
+        self.last_wifi_status = key, suffix
+        message = tr(key) + suffix
+        if self.wifi_label is not None:
+            self.wifi_label.set_text(message)
+        elif not self.gtk:
+            print(message, flush=True)
 
     def change_language(self, combo):
         code = combo.get_active_id()
@@ -183,7 +285,14 @@ class Interface:
         self.language_label.set_text(tr("language"))
         self.hint.set_text(tr("linux_hint"))
         self.bluetooth.set_label(tr("open_bt"))
+        if self.wifi_toggle:
+            self.wifi_toggle.set_label(tr("wifi_allow"))
+        if self.tray_show:
+            self.tray_show.set_label(tr("show_window"))
+        if self.tray_quit:
+            self.tray_quit.set_label(tr("quit"))
         self.show(*self.last_status)
+        self.show_wifi(*self.last_wifi_status)
         if self.pending:
             generation, expected, target = self.pending
             self.dismiss()
@@ -194,6 +303,10 @@ class Interface:
         message = tr(key) + suffix
         if self.gtk:
             self.status.set_text(message)
+            if self.tray_status:
+                self.tray_status.set_label(message)
+            if self.tray is not None and hasattr(self.tray, "set_tooltip_text"):
+                self.tray.set_tooltip_text(f"TouchMic · {message}")
         else:
             print(message, flush=True)
 
@@ -266,14 +379,54 @@ def run(args):
     from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib
     gtk = None
+    indicator_module = None
     if args.gui:
         import gi
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk as gtk
+        for mod_name in ("AyatanaAppIndicator3", "AppIndicator3"):
+            try:
+                gi.require_version(mod_name, "0.1")
+                indicator_module = getattr(__import__("gi.repository", fromlist=[mod_name]), mod_name)
+                break
+            except (ValueError, ImportError):
+                continue
     DBusGMainLoop(set_as_default=True)
     loop = GLib.MainLoop()
     mic = Microphone()
-    ui = Interface(GLib, gtk, loop, mic, not args.no_prompts)
+    injector = LinuxInjector()
+    wifi = None
+
+    def toggle_wifi(enabled):
+        if wifi is None:
+            return
+        wifi.config.set_enabled(enabled)
+        if enabled:
+            try:
+                wifi.start()
+                ui.show_wifi("wifi_ready", f" · PIN {wifi.pin}")
+            except OSError:
+                wifi.stop()
+                ui.set_wifi_checked(False)
+                ui.show_wifi("wifi_failed")
+        else:
+            wifi.stop()
+            ui.show_wifi("wifi_off")
+
+    ui = Interface(GLib, gtk, loop, mic, not args.no_prompts, indicator_module, on_wifi_toggle=toggle_wifi)
+    wifi = WifiServer(
+        "Ubuntu",
+        languages.PREFERENCE.parent,
+        injector,
+        mic.stream,
+        stage_text,
+        ui,
+        mono=True,
+        on_status=lambda k, s="": GLib.idle_add(ui.show_wifi, k, s),
+    )
+    if args.wifi or (args.gui and wifi.config.is_enabled()):
+        ui.set_wifi_checked(True)
+        toggle_wifi(True)
 
     class Receiver(dbus.service.Object):
         connection = None
@@ -339,6 +492,9 @@ def run(args):
     try:
         loop.run()
     finally:
+        if wifi:
+            wifi.stop()
+        injector.close()
         if receiver:
             receiver.stop()
             if receiver.worker:
@@ -352,4 +508,5 @@ if __name__ == "__main__":
     parser.add_argument("--gui", action="store_true", help=tr("gui"))
     parser.add_argument("--channel", type=int, default=22, choices=range(1,31))
     parser.add_argument("--no-prompts", action="store_true", help=tr("no_prompts"))
+    parser.add_argument("--wifi", action="store_true", help=tr("wifi_flag"))
     sys.exit(run(parser.parse_args()))

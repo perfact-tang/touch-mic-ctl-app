@@ -60,3 +60,19 @@ class LinuxTest(unittest.TestCase):
         ui.update(0,"stop")
         ui.answer(True)
         pactl.assert_called_with("set-default-source","headset")
+
+    def test_close_hides_to_tray_when_indicator_available(self):
+        gtk = Mock()
+        window = gtk.Window.return_value
+        indicator = Mock()
+        loop = Mock()
+        ui = Interface(Mock(), gtk, loop, Mock(), False, indicator_module=indicator)
+        self.assertIsNotNone(ui.tray)
+        self.assertTrue(ui.hide_to_tray())
+        window.hide.assert_called_once()
+        loop.quit.assert_not_called()
+        ui.present_window()
+        window.present.assert_called_once()
+        ui.quit()
+        window.destroy.assert_called_once()
+        loop.quit.assert_called_once()

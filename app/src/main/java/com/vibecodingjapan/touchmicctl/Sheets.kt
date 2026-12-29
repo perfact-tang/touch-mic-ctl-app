@@ -82,6 +82,62 @@ private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 private fun Devices(app: MainActivity) {
     val pad = app.pad
+    val wifi = app.wifi
+    var manualIp by remember { mutableStateOf(false) }
+    var ipInput by remember { mutableStateOf("") }
+    var pinInput by remember(wifi.pinRequired) { mutableStateOf("") }
+    DisposableEffect(wifi) { onDispose { wifi.stopScan() } }
+
+    Caption(tr(R.string.wifi_section))
+    Note(tr(R.string.wifi_hint))
+    wifi.active?.let { activeWifi ->
+        Action(activeWifi.name, Icons.Rounded.CheckCircle,
+            "${tr(R.string.wifi_active_detail)} · ${activeWifi.os} · ${activeWifi.host}") {
+            wifi.disconnect()
+        }
+    }
+    Action(if (wifi.scanning) tr(R.string.wifi_stop_scan) else tr(R.string.wifi_scan_btn),
+        Icons.Rounded.Wifi, tr(R.string.wifi_scan_sub)) {
+        if (wifi.scanning) wifi.stopScan() else wifi.scan()
+    }
+    if (wifi.scanning || wifi.pending != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (wifi.error != 0) Text(tr(wifi.error), color = Coral)
+    wifi.pinRequired?.let { target ->
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(KeyCap).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(R.string.wifi_pin_title, target.name), fontWeight = FontWeight.SemiBold)
+            Note(tr(R.string.wifi_pin_hint))
+            OutlinedTextField(pinInput, onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
+                label = { Text(tr(R.string.wifi_pin_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { wifi.connect(target, pinInput) }, enabled = pinInput.length == 6) {
+                    Text(tr(R.string.wifi_connect_btn))
+                }
+                TextButton(onClick = { wifi.clearPinPrompt() }) { Text(tr(R.string.close)) }
+            }
+        }
+    }
+    val wifiList = wifi.discovered.filter { it.id != wifi.active?.id }
+    wifiList.forEach { host ->
+        Action(host.name, Icons.Rounded.Computer, "${host.os} · ${host.host}") {
+            wifi.connect(host)
+        }
+    }
+    if (wifi.searched && !wifi.scanning && wifi.discovered.isEmpty() && wifi.active == null) {
+        Note(tr(R.string.wifi_none_found))
+    }
+    TextButton(onClick = { manualIp = !manualIp }) {
+        Text(if (manualIp) tr(R.string.collapse) else tr(R.string.wifi_manual_ip))
+    }
+    if (manualIp) {
+        OutlinedTextField(ipInput, onValueChange = { ipInput = it.take(32) },
+            label = { Text(tr(R.string.wifi_ip_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Button(onClick = { wifi.connectByIp(ipInput) }, enabled = ipInput.isNotBlank()) {
+            Text(tr(R.string.wifi_connect_btn))
+        }
+    }
+
+    HorizontalDivider(color = Hairline)
     Toggle(tr(R.string.bluetooth), pad.enabled) { if (it) app.startBluetooth() else pad.stop() }
     if (pad.error != 0) Text(tr(pad.error), color = Coral)
     if (!pad.available) Note(tr(R.string.no_adapter_hint))
@@ -160,7 +216,7 @@ private fun Devices(app: MainActivity) {
     }
     HorizontalDivider(color = Hairline)
     Caption(tr(R.string.saved_devices, app.saved.size - 1))
-    if (pad.active == null) {
+    if (!app.connected) {
         app.saved.forEach { p ->
             Action(p.displayName(), if (p.address == app.selected) Icons.Rounded.Check else Icons.Rounded.Tune,
                 if (p.address == TEMPLATE) tr(R.string.template_hint) else tr(R.string.edit_profile, p.os, p.address.takeLast(5))) {

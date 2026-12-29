@@ -107,6 +107,7 @@ object Backup {
     const val LIMIT = 512 * 1024
     const val MAX_PROFILES = 128
     private val id = Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")
+    private val wifiId = Regex("wifi:[0-9a-f]{12,32}")
     private val gson = GsonBuilder().setPrettyPrinting().setStrictness(Strictness.STRICT).create()
 
     fun encode(items: Collection<Profile>): String {
@@ -150,7 +151,7 @@ object Backup {
         return items.map { item ->
             val p = item.asJsonObject
             val address = p.str("address")
-            require((address == TEMPLATE || id.matches(address)) && seen.add(address))
+            require((address == TEMPLATE || id.matches(address) || wifiId.matches(address)) && seen.add(address))
             val buttons = p.getAsJsonArray("keys")
             require(buttons.size() == if (version == 1) 4 else 8)
             val os = SystemType.valueOf(p.str("os"))

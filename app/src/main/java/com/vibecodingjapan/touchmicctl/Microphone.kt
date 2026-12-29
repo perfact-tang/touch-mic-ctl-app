@@ -6,7 +6,12 @@ import android.bluetooth.BluetoothSocket
 import android.media.*
 import android.os.*
 import androidx.compose.runtime.*
+import java.io.Closeable
 import java.io.DataInputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -14,7 +19,7 @@ enum class MicState { OFF, CONNECTING, LIVE }
 
 class Microphone(private val failed: (Int) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
-    private var socket: BluetoothSocket? = null
+    private var socket: Closeable? = null
     var state by mutableStateOf(MicState.OFF)
         private set
     var level by mutableFloatStateOf(0f)
@@ -29,13 +34,13 @@ class Microphone(private val failed: (Int) -> Unit) {
         if (old != null) thread { runCatching { old.close() } }
     }
 
-    private fun abort(s: BluetoothSocket, reason: Int) {
+    private fun abort(s: Closeable, reason: Int) {
         if (s !== socket) return
         stop()
         failed(reason)
     }
 
-    private fun watchdog(s: BluetoothSocket, delay: Long) {
+    private fun watchdog(s: Closeable, delay: Long) {
         main.removeCallbacksAndMessages(s)
         main.postAtTime({ abort(s, R.string.audio_timeout) },
             s, SystemClock.uptimeMillis() + delay)
@@ -49,20 +54,57 @@ class Microphone(private val failed: (Int) -> Unit) {
         val s = runCatching { host.createRfcommSocketToServiceRecord(spp) }.getOrElse {
             return failed(R.string.socket_failed)
         }
+        val initialReason = if (os == SystemType.macOS) R.string.mic_mac_failed
+            else if (os == SystemType.Ubuntu) R.string.mic_linux_failed
+            else R.string.mic_win_failed
+        streamAudio(
+            s,
+            initialReason,
+            connect = { s.connect(); s.inputStream to s.outputStream },
+            isOpen = { s.isConnected }
+        )
+    }
+
+    fun startWifi(host: WifiHost, token: String) {
+        stop()
+        val s = Socket()
+        streamAudio(
+            s,
+            R.string.wifi_connect_failed,
+            connect = {
+                s.tcpNoDelay = true
+                s.connect(InetSocketAddress(host.host, host.port), 5000)
+                val out = s.getOutputStream()
+                val tok = token.toByteArray(Charsets.US_ASCII)
+                out.write("TMC1WMIC".toByteArray())
+                out.write(tok.size)
+                out.write(tok)
+                out.flush()
+                s.getInputStream() to out
+            },
+            isOpen = { s.isConnected && !s.isClosed }
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun streamAudio(
+        s: Closeable,
+        initialReason: Int,
+        connect: () -> Pair<InputStream, OutputStream>,
+        isOpen: () -> Boolean
+    ) {
         socket = s
         state = MicState.CONNECTING
         watchdog(s, 12000)
         thread(name = "TouchMic audio") {
             var recorder: AudioRecord? = null
-            var reason = if (os == SystemType.macOS) R.string.mic_mac_failed
-                else if (os == SystemType.Ubuntu) R.string.mic_linux_failed
-                else R.string.mic_win_failed
+            var reason = initialReason
             try {
-                s.connect()
-                val input = DataInputStream(s.inputStream)
-                val output = s.outputStream
+                val (rawIn, output) = connect()
+                val input = DataInputStream(rawIn)
                 reason = R.string.audio_unavailable
                 output.write("TMC1MIC!".toByteArray())
+                output.flush()
                 val response = ByteArray(8)
                 input.readFully(response)
                 check(response.contentEquals("TMC1RDY!".toByteArray()))
@@ -73,7 +115,7 @@ class Microphone(private val failed: (Int) -> Unit) {
                 val mic = AudioRecord(MediaRecorder.AudioSource.MIC, 16000, AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 3200))
                 recorder = mic
-                check(s.isConnected)
+                check(isOpen())
                 mic.startRecording()
                 check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 reason = R.string.audio_lost
@@ -94,7 +136,7 @@ class Microphone(private val failed: (Int) -> Unit) {
                 val frame = ByteArray(644)
                 "PCM!".toByteArray().copyInto(frame)
                 var ticks = 0
-                while (s.isConnected) {
+                while (isOpen()) {
                     var offset = 0
                     while (offset < pcm.size) {
                         val n = mic.read(pcm, offset, pcm.size - offset, AudioRecord.READ_BLOCKING)
@@ -114,7 +156,7 @@ class Microphone(private val failed: (Int) -> Unit) {
                     }
                 }
             } catch (failure: Exception) {
-                if (s.isConnected) android.util.Log.w("TouchMic", "Audio stopped: ${failure.javaClass.simpleName}")
+                if (isOpen()) android.util.Log.w("TouchMic", "Audio stopped: ${failure.javaClass.simpleName}")
             } finally {
                 runCatching { recorder?.stop() }
                 recorder?.release()

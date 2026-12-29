@@ -8,7 +8,7 @@ root = here.parents[1]
 dist = root/'dist'
 dist.mkdir(exist_ok=True)
 version = "1.3.0"
-sources = {name:(here.parent/name).read_bytes() for name in ("linux_receiver.py","touchmic.py","languages.py")}
+sources = {name:(here.parent/name).read_bytes() for name in ("linux_receiver.py","touchmic.py","languages.py","wifi_server.py","wifi_input_linux.py")}
 control = f"""Package: touchmic-receiver
 Version: {version}
 Section: sound
@@ -16,6 +16,7 @@ Priority: optional
 Architecture: all
 Maintainer: TouchMic Project <touchmic@localhost>
 Depends: python3 (>= 3.10), python3-dbus, python3-gi, gir1.2-gtk-3.0, bluez, pulseaudio-utils, wl-clipboard, xclip
+Recommends: gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1
 Description: TouchMic Bluetooth microphone and text receiver
  Receives microphone audio and Unicode text from a paired Android phone.
  Uses the desktop user's BlueZ and PipeWire-Pulse or PulseAudio session.
@@ -35,9 +36,9 @@ Categories=AudioVideo;Audio;
 def pack(files, compression="xz"):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:"+compression, format=tarfile.GNU_FORMAT) as tf:
-        folders = {part for name in files for part in Path(name).parents if str(part) != "."}
+        folders = {part.as_posix() for name in files for part in Path(name).parents if part.as_posix() != "."}
         for folder in sorted(folders):
-            info = tarfile.TarInfo("./"+str(folder)+"/")
+            info = tarfile.TarInfo("./"+folder+"/")
             info.type, info.mode = tarfile.DIRTYPE, 0o755
             info.uname = info.gname = "root"
             tf.addfile(info)
@@ -57,6 +58,7 @@ files.update({
     "usr/share/icons/hicolor/256x256/apps/touchmic.png":(here/'assets/touchmic.png').read_bytes(),
     "usr/share/doc/touchmic-receiver/copyright":(root/"LICENSE").read_bytes(),
     "usr/share/doc/touchmic-receiver/README.md":(here.parent/"README.md").read_bytes(),
+    "lib/udev/rules.d/70-touchmic-uinput.rules":b'KERNEL=="uinput", MODE="0660", TAG+="uaccess"\n',
 })
 with (dist/f"TouchMic-Ubuntu-{version}_all.deb").open("wb") as deb:
     deb.write(b"!<arch>\n")

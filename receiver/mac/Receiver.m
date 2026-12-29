@@ -6,6 +6,7 @@
 
 #import <ApplicationServices/ApplicationServices.h>
 #import "InputSwitch.h"
+#import "WifiServer.h"
 
 typedef NS_ENUM(int, Request) { Waiting, Text, Function, Finished };
 
@@ -26,7 +27,7 @@ static void sendFn(int count) {
         dispatch_get_main_queue(), ^{ sendFn(count-1); });
 }
 
-@interface Receiver : NSObject <NSApplicationDelegate, IOBluetoothRFCOMMChannelDelegate> {
+@interface Receiver : NSObject <NSApplicationDelegate, IOBluetoothRFCOMMChannelDelegate, WifiServerDelegate> {
     IOBluetoothSDPServiceRecord *record;
     IOBluetoothUserNotification *notification;
     IOBluetoothRFCOMMChannel *link;
@@ -35,6 +36,10 @@ static void sendFn(int count) {
     NSMutableArray<NSData *> *buffers;
     NSStatusItem *status;
     NSMenuItem *info;
+    NSMenuItem *wifiToggle;
+    NSMenuItem *wifiInfo;
+    WifiServer *wifiServer;
+    NSString *wifiPeer;
     NSString *statusKey;
     NSTimer *timeout;
     InputSwitch *inputSwitch;
@@ -56,15 +61,66 @@ static void sendFn(int count) {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
     inputSwitch = [InputSwitch new];
+    wifiServer = [WifiServer new];
+    wifiServer.delegate = self;
     status = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"TouchMicWifiEnabled"]) {
+        [wifiServer start];
+    }
     [self rebuildMenu];
     [self listen];
+}
+
+- (void)updateWifiMenu {
+    wifiToggle.state = wifiServer.running ? NSControlStateValueOn : NSControlStateValueOff;
+    if (!wifiServer.running) {
+        wifiInfo.title = TM(@"wifi_off");
+    } else if (wifiPeer.length) {
+        wifiInfo.title = [NSString stringWithFormat:TM(@"wifi_connected"), wifiPeer];
+    } else {
+        wifiInfo.title = [NSString stringWithFormat:TM(@"wifi_ready"), wifiServer.pin];
+    }
+}
+
+- (void)toggleWifi:(id)sender {
+    BOOL enable = !wifiServer.running;
+    if (enable) {
+        if (![wifiServer start]) enable = NO;
+    } else {
+        [wifiServer stop];
+        wifiPeer = nil;
+    }
+    [NSUserDefaults.standardUserDefaults setBool:enable forKey:@"TouchMicWifiEnabled"];
+    [self updateWifiMenu];
+}
+
+- (void)wifiStatusChanged:(NSString *)peer {
+    wifiPeer = peer;
+    [self updateWifiMenu];
+}
+
+- (BOOL)wifiStageText:(NSString *)text {
+    return [self stage:text];
+}
+
+- (BOOL)wifiSendFn:(uint8_t)count {
+    if (!CGPreflightPostEventAccess()) {
+        CGRequestPostEventAccess();
+        return NO;
+    }
+    sendFn(count);
+    return YES;
 }
 
 - (void)rebuildMenu {
     NSMenu *menu = [[NSMenu alloc] init];
     info = [menu addItemWithTitle:TM(@"starting") action:nil keyEquivalent:@""];
     [menu addItemWithTitle:TM(@"input") action:nil keyEquivalent:@""];
+    [menu addItem:[NSMenuItem separatorItem]];
+    wifiToggle = [menu addItemWithTitle:TM(@"wifi_allow") action:@selector(toggleWifi:) keyEquivalent:@""];
+    wifiToggle.target = self;
+    wifiInfo = [menu addItemWithTitle:TM(@"wifi_off") action:nil keyEquivalent:@""];
+    [self updateWifiMenu];
     [menu addItem:[NSMenuItem separatorItem]];
     if (!LoopbackUID()) {
         [menu addItemWithTitle:TM(@"driver") action:@selector(driver) keyEquivalent:@""].target = self;
@@ -102,6 +158,7 @@ static void sendFn(int count) {
 }
 
 - (void)shutdown {
+    [wifiServer stop];
     [self disconnect];
     [notification unregister];
     notification = nil;

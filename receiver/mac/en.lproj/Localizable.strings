@@ -25,3 +25,7 @@
 "sound" = "Settings";
 "language" = "Language";
 "system" = "System default";
+"wifi_allow" = "Allow Wi-Fi scan";
+"wifi_off" = "Wi-Fi off";
+"wifi_ready" = "Wi-Fi ready · PIN %@";
+"wifi_connected" = "Wi-Fi connected · %@";

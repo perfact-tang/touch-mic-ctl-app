@@ -25,3 +25,7 @@
 "sound" = "声音设置";
 "language" = "语言";
 "system" = "跟随系统";
+"wifi_allow" = "允许 Wi-Fi 扫描";
+"wifi_off" = "Wi-Fi 已关闭";
+"wifi_ready" = "Wi-Fi 已就绪 · PIN %@";
+"wifi_connected" = "Wi-Fi 已连接 · %@";

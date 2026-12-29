@@ -82,7 +82,9 @@ fun TouchMic(app: MainActivity) {
 @Composable
 private fun TopBar(app: MainActivity, wide: Boolean) {
     val pad = app.pad
-    val connected = pad.active != null
+    val wifi = app.wifi
+    val wifiOn = wifi.active != null
+    val connected = app.connected
     val shape = RoundedCornerShape(24.dp)
     Row(Modifier.fillMaxWidth().padding(if (wide) 10.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -92,15 +94,18 @@ private fun TopBar(app: MainActivity, wide: Boolean) {
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(if (wide) 32.dp else 42.dp).background(
                 if (connected) Lime else KeyCap, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(if (connected) Icons.Rounded.BluetoothConnected else Icons.Rounded.Bluetooth,
-                    null, Modifier.size(22.dp), tint = if (connected) Ink else Lime)
+                Icon(when {
+                    wifiOn -> Icons.Rounded.Wifi
+                    connected -> Icons.Rounded.BluetoothConnected
+                    else -> Icons.Rounded.Bluetooth
+                }, null, Modifier.size(22.dp), tint = if (connected) Ink else Lime)
             }
             Spacer(Modifier.width(10.dp))
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(when {
                         connected -> app.profile.name
-                        pad.pending != null -> tr(R.string.connecting)
+                        pad.pending != null || wifi.pending != null -> tr(R.string.connecting)
                         else -> tr(R.string.disconnected)
                     }, Modifier.widthIn(max = if (wide) 145.dp else 154.dp),
                         color = White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
@@ -108,6 +113,7 @@ private fun TopBar(app: MainActivity, wide: Boolean) {
                     Icon(Icons.Rounded.ExpandMore, null, Modifier.size(20.dp), tint = Grey)
                 }
                 if (!wide) Text(when {
+                    wifiOn -> tr(R.string.wifi_connected_badge, app.profile.os)
                     connected -> tr(R.string.connected, app.profile.os)
                     pad.ready -> tr(R.string.select_pair)
                     pad.enabled -> tr(R.string.hid_starting)
@@ -143,7 +149,7 @@ private fun PadArea(app: MainActivity, wide: Boolean, modifier: Modifier) {
     val pad = app.pad
     val density = LocalDensity.current.density
     val haptic = LocalHapticFeedback.current
-    val gestures = remember(app.profile, pad.active) { Gestures(app.profile, pad) }
+    val gestures = remember(app.profile, app.activeAddress) { Gestures(app.profile, app.activeSink) }
     val hold = remember { Handler(Looper.getMainLooper()) }
     var touches by remember(gestures) { mutableStateOf(emptyList<Offset>()) }
     DisposableEffect(gestures) {
@@ -160,7 +166,7 @@ private fun PadArea(app: MainActivity, wide: Boolean, modifier: Modifier) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                     gestures.down(points(), e.eventTime)
                     hold.postDelayed({
-                        if (pad.active != null && gestures.hold())
+                        if (app.connected && gestures.hold())
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }, 360)
                 }
@@ -193,14 +199,14 @@ private fun PadArea(app: MainActivity, wide: Boolean, modifier: Modifier) {
                 drawCircle(Lime.copy(.72f), 5.dp.toPx(), it)
             }
         }
-        if (pad.active == null) {
+        if (!app.connected) {
             Column(Modifier.padding(top = if (wide) 28.dp else 0.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Wordmark()
                 Spacer(Modifier.height(12.dp))
                 Text(if (pad.ready) tr(R.string.select_prompt) else tr(R.string.intro),
                     color = Grey, fontSize = 14.sp)
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
                 Button(onClick = {
                     if (pad.enabled) app.page = Page.DEVICES else app.startBluetooth()
                 }, contentPadding = PaddingValues(horizontal = 23.dp, vertical = 13.dp)) {
@@ -208,6 +214,13 @@ private fun PadArea(app: MainActivity, wide: Boolean, modifier: Modifier) {
                         null, Modifier.size(20.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(if (pad.ready) tr(R.string.select_pc) else tr(R.string.enable_bt), fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { app.openWifiScan() },
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)) {
+                    Icon(Icons.Rounded.Wifi, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.wifi_scan_btn))
                 }
             }
         }
@@ -224,7 +237,7 @@ private fun KeyButton(app: MainActivity, position: Int, modifier: Modifier) {
     val shortcut = p.keys[index]
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    var repeating by remember(app.pad.active, shortcut, app.page, app.holdGeneration) { mutableStateOf(false) }
+    var repeating by remember(app.activeAddress, shortcut, app.page, app.holdGeneration) { mutableStateOf(false) }
     LaunchedEffect(pressed, repeating) {
         if (!pressed) repeating = false
         while (repeating && pressed) {
@@ -241,13 +254,13 @@ private fun KeyButton(app: MainActivity, position: Int, modifier: Modifier) {
             onLongClick = {
                 when {
                     position == 3 -> app.page = Page.PICKER
-                    position != 2 || app.pad.active == null -> app.edit(index)
+                    position != 2 || !app.connected -> app.edit(index)
                     shortcut.nativeFn && (!p.mac || app.mic.state != MicState.OFF) -> app.pressShortcut(shortcut)
                     else -> repeating = true
                 }
             },
             onClick = {
-                if (app.pad.active == null) app.edit(index)
+                if (!app.connected) app.edit(index)
                 else {
                     haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
                     app.pressShortcut(shortcut)

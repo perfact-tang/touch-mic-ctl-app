@@ -17,6 +17,8 @@ def main():
     import serial.tools.list_ports
     import sounddevice as sd
     from touchmic import choose_output, receive
+    from wifi_input_win import WindowsInjector
+    from wifi_server import WifiServer
     from windows_bt import BluetoothServer, SocketPort, list_targets, parse_target
     from windows_input import InputSwitch, stage_text
 
@@ -27,18 +29,89 @@ def main():
     existing = gui.FindWindow("TouchMicDesktop", title)
     if existing:
         gui.ShowWindow(existing, wc.SW_RESTORE)
+        try:
+            gui.SetForegroundWindow(existing)
+        except gui.error:
+            pass
         return
+
+    WM_TRAY = wc.WM_APP + 1
+    WM_TASKBAR_CREATED = gui.RegisterWindowMessage("TaskbarCreated")
+    TRAY_ID = 1
+    MENU_SHOW = 201
+    MENU_QUIT = 202
 
     switcher = InputSwitch()
     running = False
     stop_event = threading.Event()
     active_server = None
+    tray_added = False
+    tray_icon = 0
     last_status = ("idle", "")
+    last_wifi_status = ("wifi_off", "")
+    def update_tray_tip(message):
+        if tray_added and not stop_event.is_set():
+            tip = f"TouchMic · {message}"[:127]
+            try:
+                gui.Shell_NotifyIcon(gui.NIM_MODIFY, (window, TRAY_ID, gui.NIF_TIP, WM_TRAY, tray_icon, tip))
+            except gui.error:
+                pass
+
+    def add_tray_icon():
+        nonlocal tray_added
+        tip = f"TouchMic · {tr(last_status[0])}{last_status[1]}"[:127]
+        try:
+            gui.Shell_NotifyIcon(
+                gui.NIM_ADD,
+                (window, TRAY_ID, gui.NIF_ICON | gui.NIF_MESSAGE | gui.NIF_TIP, WM_TRAY, tray_icon, tip),
+            )
+            tray_added = True
+        except gui.error:
+            tray_added = False
+
+    def remove_tray_icon():
+        nonlocal tray_added
+        if tray_added:
+            try:
+                gui.Shell_NotifyIcon(gui.NIM_DELETE, (window, TRAY_ID))
+            except gui.error:
+                pass
+            tray_added = False
+
+    def restore_window():
+        gui.ShowWindow(window, wc.SW_RESTORE)
+        try:
+            gui.SetForegroundWindow(window)
+        except gui.error:
+            pass
+
+    def show_tray_menu():
+        menu = gui.CreatePopupMenu()
+        gui.AppendMenu(menu, wc.MF_STRING, MENU_SHOW, tr("show_window"))
+        gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
+        gui.AppendMenu(menu, wc.MF_STRING, MENU_QUIT, tr("quit"))
+        x, y = gui.GetCursorPos()
+        try:
+            gui.SetForegroundWindow(window)
+        except gui.error:
+            pass
+        gui.TrackPopupMenu(menu, wc.TPM_LEFTALIGN | wc.TPM_RIGHTBUTTON, x, y, 0, window, None)
+        gui.PostMessage(window, wc.WM_NULL, 0, 0)
+        gui.DestroyMenu(menu)
+
     def show(key, suffix=""):
         nonlocal last_status
         last_status = key, suffix
         if not stop_event.is_set():
-            gui.SetWindowText(status, tr(key) + suffix)
+            message = tr(key) + suffix
+            gui.SetWindowText(status, message)
+            update_tray_tip(message)
+
+    def show_wifi(key, suffix=""):
+        nonlocal last_wifi_status
+        last_wifi_status = key, suffix
+        if not stop_event.is_set():
+            gui.SetWindowText(wifi_status, tr(key) + suffix)
 
     def render_language():
         for number, key in labels.items():
@@ -48,6 +121,7 @@ def main():
             gui.SendMessage(picker, wc.CB_ADDSTRING, 0, name)
         gui.SendMessage(picker, wc.CB_SETCURSEL, languages.OPTIONS.index(languages.choice), 0)
         show(*last_status)
+        show_wifi(*last_wifi_status)
 
     def stream():
         try:
@@ -60,6 +134,30 @@ def main():
         def signal(self, event):
             switcher.signal(event)
             show("cable_live" if event != "stop" else "mic_off")
+
+    wifi = WifiServer(
+        "Windows",
+        languages.PREFERENCE.parent,
+        WindowsInjector(),
+        stream,
+        stage_text,
+        Events(),
+        on_status=show_wifi,
+    )
+
+    def set_wifi(enabled):
+        wifi.config.set_enabled(enabled)
+        if enabled:
+            try:
+                wifi.start()
+                show_wifi("wifi_ready", f" · PIN {wifi.pin}")
+            except OSError:
+                wifi.stop()
+                gui.SendMessage(wifi_box, wc.BM_SETCHECK, wc.BST_UNCHECKED, 0)
+                show_wifi("wifi_failed")
+        else:
+            wifi.stop()
+            show_wifi("wifi_off")
 
     def serve(kind, target, display):
         nonlocal active_server
@@ -109,15 +207,36 @@ def main():
 
     def proc(hwnd, msg, wp, lp):
         nonlocal running
+        if msg == wc.WM_CLOSE:
+            if tray_added:
+                gui.ShowWindow(hwnd, wc.SW_HIDE)
+                return 0
+            gui.DestroyWindow(hwnd)
+            return 0
         if msg == wc.WM_DESTROY:
             stop_event.set()
+            remove_tray_icon()
+            wifi.stop()
             if active_server is not None:
                 active_server.close()
             gui.PostQuitMessage(0)
             return 0
+        if msg == WM_TRAY:
+            if lp in (wc.WM_LBUTTONUP, wc.WM_LBUTTONDBLCLK):
+                restore_window()
+            elif lp in (wc.WM_RBUTTONUP, wc.WM_CONTEXTMENU):
+                show_tray_menu()
+            return 0
+        if msg == WM_TASKBAR_CREATED:
+            add_tray_icon()
+            return 0
         if msg == wc.WM_COMMAND:
             action = wp & 0xffff
-            if action == 16 and (wp >> 16) == wc.CBN_SELCHANGE:
+            if action == MENU_SHOW:
+                restore_window()
+            elif action == MENU_QUIT:
+                gui.DestroyWindow(hwnd)
+            elif action == 16 and (wp >> 16) == wc.CBN_SELCHANGE:
                 index = gui.SendMessage(picker, wc.CB_GETCURSEL, 0, 0)
                 if index in range(len(languages.OPTIONS)):
                     try:
@@ -147,6 +266,9 @@ def main():
                 os.startfile("https://vb-audio.com/Cable/")
             elif action == 15:
                 os.startfile("ms-settings:sound")
+            elif action == 17:
+                checked = gui.SendMessage(wifi_box, wc.BM_GETCHECK, 0, 0) == wc.BST_CHECKED
+                set_wifi(checked)
             return 0
         return gui.DefWindowProc(hwnd,msg,wp,lp)
 
@@ -155,11 +277,12 @@ def main():
     cls.hInstance, cls.lpfnWndProc = instance, proc
     cls.hCursor = gui.LoadCursor(0, wc.IDC_ARROW)
     cls.hIcon = gui.LoadImage(0, str(home / "touchmic.ico"), wc.IMAGE_ICON, 32, 32, wc.LR_LOADFROMFILE)
+    tray_icon = gui.LoadImage(0, str(home / "touchmic.ico"), wc.IMAGE_ICON, 16, 16, wc.LR_LOADFROMFILE) or cls.hIcon
     cls.hbrBackground = wc.COLOR_WINDOW + 1
     gui.RegisterClass(cls)
     window = gui.CreateWindow(cls.lpszClassName, title,
         wc.WS_OVERLAPPED | wc.WS_CAPTION | wc.WS_SYSMENU | wc.WS_MINIMIZEBOX,
-        wc.CW_USEDEFAULT, wc.CW_USEDEFAULT, 526, 405, 0, 0, instance, None)
+        wc.CW_USEDEFAULT, wc.CW_USEDEFAULT, 526, 445, 0, 0, instance, None)
 
     def child(kind, label, num, x, y, width, height, style=0):
         item = gui.CreateWindow(kind, label, wc.WS_CHILD | wc.WS_VISIBLE | style, x, y,
@@ -179,10 +302,16 @@ def main():
     child("BUTTON", tr("get_cable"), 14, 327, 240, 155, 34)
     child("STATIC", tr("language"), 5, 24, 309, 150, 26)
     picker = child("COMBOBOX", "", 16, 185, 305, 298, 180, wc.CBS_DROPDOWNLIST | wc.WS_VSCROLL)
+    wifi_box = child("BUTTON", tr("wifi_allow"), 17, 24, 350, 195, 26, wc.BS_AUTOCHECKBOX)
+    wifi_status = child("STATIC", tr("wifi_off"), 6, 226, 354, 258, 24)
     labels = {1: "title", 2: "setup", 4: "audio_help", 5: "language", 11: "start", 12: "refresh",
-              13: "bluetooth", 14: "get_cable", 15: "sound"}
+              13: "bluetooth", 14: "get_cable", 15: "sound", 17: "wifi_allow"}
     render_language()
     refresh()
+    if wifi.config.is_enabled():
+        gui.SendMessage(wifi_box, wc.BM_SETCHECK, wc.BST_CHECKED, 0)
+        set_wifi(True)
+    add_tray_icon()
     gui.ShowWindow(window, wc.SW_SHOW)
     gui.PumpMessages()
 

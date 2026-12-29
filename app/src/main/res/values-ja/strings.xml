@@ -228,4 +228,22 @@
     <string name="privacy">プライバシーポリシー</string>
     <string name="privacy_error">ブラウザで開いてください</string>
     <string name="privacy_url">https://touch-mic-ctl-app.web.app/ja/privacy/</string>
+    <string name="wifi_section">"Wi-Fi LAN 操作"</string>
+    <string name="wifi_hint">"同じ Wi-Fi ネットワーク上のパソコンで「Wi-Fi スキャンを許可」をオンにしてください。"</string>
+    <string name="wifi_scan_btn">"LAN のパソコンを検索"</string>
+    <string name="wifi_stop_scan">"Wi-Fi 検索を停止"</string>
+    <string name="wifi_scan_sub">"同じ LAN 内のパソコンを探します"</string>
+    <string name="wifi_active_detail">"Wi-Fi 接続中 · タップで切断"</string>
+    <string name="wifi_connected_badge">"%1$s · Wi-Fi"</string>
+    <string name="wifi_none_found">"パソコンが見つかりません。「Wi-Fi スキャンを許可」を確認するか、IP を入力してください。"</string>
+    <string name="wifi_manual_ip">"IP を入力して接続"</string>
+    <string name="wifi_ip_label">"パソコンの IP アドレス（例 192.168.1.10）"</string>
+    <string name="wifi_connect_btn">"接続"</string>
+    <string name="wifi_pin_title">"%1$s の PIN を入力"</string>
+    <string name="wifi_pin_hint">"パソコンの TouchMic に表示されている 6 桁の PIN を入力してください。"</string>
+    <string name="wifi_pin_label">"6 桁の PIN"</string>
+    <string name="wifi_pin_needed">"パソコンに表示された 6 桁の PIN を入力してください。"</string>
+    <string name="wifi_pin_wrong">"PIN が正しくありません。パソコンの表示を確認して再試行してください。"</string>
+    <string name="wifi_scan_failed">"Wi-Fi スキャンを開始できません。ネットワークを確認してください。"</string>
+    <string name="wifi_connect_failed">"Wi-Fi で接続できません。同じネットワークで受信アプリが起動しているか確認してください。"</string>
 </resources>
