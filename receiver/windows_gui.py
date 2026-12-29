@@ -17,6 +17,7 @@ def main():
     import serial.tools.list_ports
     import sounddevice as sd
     from touchmic import choose_output, receive
+    from windows_bt import BluetoothServer, SocketPort, list_targets, parse_target
     from windows_input import InputSwitch, stage_text
 
     home = Path(__file__).resolve().parent
@@ -30,11 +31,14 @@ def main():
 
     switcher = InputSwitch()
     running = False
+    stop_event = threading.Event()
+    active_server = None
     last_status = ("idle", "")
     def show(key, suffix=""):
         nonlocal last_status
         last_status = key, suffix
-        gui.SetWindowText(status, tr(key) + suffix)
+        if not stop_event.is_set():
+            gui.SetWindowText(status, tr(key) + suffix)
 
     def render_language():
         for number, key in labels.items():
@@ -57,29 +61,58 @@ def main():
             switcher.signal(event)
             show("cable_live" if event != "stop" else "mic_off")
 
-    def serve(port):
-        while True:
+    def serve(kind, target, display):
+        nonlocal active_server
+        if kind == "bt":
+            while not stop_event.is_set():
+                server = BluetoothServer(target)
+                active_server = server
+                try:
+                    with server:
+                        while not stop_event.is_set():
+                            show("waiting_port", display)
+                            client = server.accept()
+                            try:
+                                receive(SocketPort(client), stream, stage_text, Events())
+                            except (EOFError, OSError, sd.PortAudioError):
+                                pass
+                            finally:
+                                client.close()
+                except (OSError, sd.PortAudioError):
+                    if stop_event.is_set():
+                        return
+                    show("retry_port")
+                    time.sleep(2)
+                finally:
+                    if active_server is server:
+                        active_server = None
+            return
+        while not stop_event.is_set():
             try:
-                show("waiting_port", port)
-                with serial.Serial(port, 115200, timeout=2, write_timeout=2) as link:
+                show("waiting_port", display)
+                with serial.Serial(target, 115200, timeout=2, write_timeout=2) as link:
                     receive(link, stream, stage_text, Events())
                     link.flush()
             except (OSError, sd.PortAudioError, serial.SerialException):
+                if stop_event.is_set():
+                    return
                 show("retry_port")
                 time.sleep(2)
 
     def refresh():
         gui.SendMessage(combo, wc.CB_RESETCONTENT, 0, 0)
-        ports = [p.device for p in serial.tools.list_ports.comports()
-                 if "BTH" in p.hwid.upper() or "BLUETOOTH" in p.description.upper()]
-        for port in ports:
-            gui.SendMessage(combo, wc.CB_ADDSTRING, 0, port)
-        saved = config.read_text().strip() if config.exists() else ""
-        gui.SetWindowText(combo, saved if saved in ports else (ports[0] if len(ports) == 1 else ""))
+        targets = list_targets()
+        for item in targets:
+            gui.SendMessage(combo, wc.CB_ADDSTRING, 0, item)
+        saved = config.read_text(encoding="utf-8").strip() if config.exists() else ""
+        gui.SetWindowText(combo, saved if saved in targets else (targets[0] if targets else ""))
 
     def proc(hwnd, msg, wp, lp):
         nonlocal running
         if msg == wc.WM_DESTROY:
+            stop_event.set()
+            if active_server is not None:
+                active_server.close()
             gui.PostQuitMessage(0)
             return 0
         if msg == wc.WM_COMMAND:
@@ -94,17 +127,18 @@ def main():
                         show("save_error")
                     render_language()
             elif action == 11 and not running:
-                port = gui.GetWindowText(combo).strip().upper()
-                if port.isdigit():
-                    port = "COM" + port
-                if not re.fullmatch(r"COM[1-9][0-9]{0,3}", port):
+                raw = gui.GetWindowText(combo).strip()
+                parsed = parse_target(raw)
+                if not parsed:
                     show("choose_port")
                     return 0
-                config.write_text(port)
+                kind, target = parsed
+                display = target if kind == "com" else (raw or f"Bluetooth ({target})")
+                config.write_text(display, encoding="utf-8")
                 running = True
                 for item in (combo, start, scan):
                     gui.EnableWindow(item, False)
-                threading.Thread(target=serve, args=(port,), daemon=True).start()
+                threading.Thread(target=serve, args=(kind, target, display), daemon=True).start()
             elif action == 12 and not running:
                 refresh()
             elif action == 13:
@@ -135,9 +169,9 @@ def main():
 
     child("STATIC", tr("title"), 1, 24, 18, 455, 22)
     child("STATIC", tr("setup"), 2, 24, 50, 465, 47)
-    combo = child("COMBOBOX", "", 10, 24, 110, 182, 220, wc.CBS_DROPDOWN | wc.WS_VSCROLL)
-    scan = child("BUTTON", tr("refresh"), 12, 218, 106, 75, 30)
-    start = child("BUTTON", tr("start"), 11, 314, 106, 170, 30)
+    combo = child("COMBOBOX", "", 10, 24, 110, 222, 220, wc.CBS_DROPDOWN | wc.WS_VSCROLL)
+    scan = child("BUTTON", tr("refresh"), 12, 256, 106, 74, 30)
+    start = child("BUTTON", tr("start"), 11, 340, 106, 144, 30)
     status = child("STATIC", tr("idle"), 3, 24, 153, 465, 24)
     child("STATIC", tr("audio_help"), 4, 24, 190, 460, 40)
     child("BUTTON", tr("bluetooth"), 13, 24, 240, 135, 34)

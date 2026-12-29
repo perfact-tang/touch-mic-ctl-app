@@ -36,9 +36,9 @@ with tempfile.TemporaryDirectory() as temp:
     for dll in (base/'pywin32_system32').glob('*.dll'):
         shutil.copy(dll,base)
     (base/'python314._pth').write_text('python314.zip\n.\nwin32\nwin32/lib\n')
-    for f in ('touchmic.py','languages.py','windows_input.py','windows_gui.py','README.md'):
+    for f in ('touchmic.py','languages.py','windows_bt.py','windows_input.py','windows_gui.py','README.md'):
         shutil.copy(here.parent/f,base)
     shutil.copy(here/'assets/touchmic.ico',base)
     shutil.copy(here.parents[1]/'LICENSE',base/'TouchMic-LICENSE.txt')
-    subprocess.run(['makensis','-V2','-DPAYLOAD='+str(base),
+    subprocess.run(['makensis','-V2','-INPUTCHARSET','UTF8','-DPAYLOAD='+str(base),
                     '-DOUTPUT='+str(dist/'TouchMic-Windows-x64-1.3.0.exe'),str(here/'windows.nsi')],check=True)

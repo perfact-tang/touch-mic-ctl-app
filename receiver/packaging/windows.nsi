@@ -44,7 +44,7 @@ Function .onInit
 FunctionEnd
 Section
   SetOutPath "$INSTDIR\runtime"
-  File /r "${PAYLOAD}/*"
+  File /r "${PAYLOAD}\*.*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortCut "$DESKTOP\TouchMic.lnk" "$INSTDIR\runtime\pythonw.exe" ' "$INSTDIR\runtime\windows_gui.py"' "$INSTDIR\runtime\touchmic.ico"
   CreateShortCut "$SMPROGRAMS\TouchMic.lnk" "$INSTDIR\runtime\pythonw.exe" ' "$INSTDIR\runtime\windows_gui.py"' "$INSTDIR\runtime\touchmic.ico"
