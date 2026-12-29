@@ -1,9 +1,10 @@
-"""Linux mouse and keyboard injection via /dev/uinput with xdotool fallback."""
+"""Linux mouse and keyboard injection via /dev/uinput with ydotool/xdotool fallback."""
 import fcntl
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import time
 
 # Linux input event constants (linux/input-event-codes.h)
@@ -119,6 +120,7 @@ class _UInputBackend:
     def __init__(self):
         self.fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
         try:
+            fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_SYN)
             fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_KEY)
             fcntl.ioctl(self.fd, UI_SET_EVBIT, EV_REL)
             for rel in (REL_X, REL_Y, REL_WHEEL, REL_HWHEEL):
@@ -157,106 +159,205 @@ class _UInputBackend:
 
 
 class LinuxInjector:
-    """Injects mouse and keyboard events via /dev/uinput (Wayland+X11) or xdotool (X11)."""
+    """Injects mouse and keyboard events via /dev/uinput (Wayland+X11), ydotool, or xdotool (X11)."""
 
     def __init__(self):
         self._buttons = 0
         self._uinput = None
+        self._ydotool = shutil.which("ydotool")
         self._xdotool = shutil.which("xdotool")
-        self._ensure_backend()
+        self._last_probe = 0.0
+        self.last_error = None
+        self._ensure_backend(force=True)
+        if not self.available:
+            print(
+                f"TouchMic: /dev/uinput unavailable ({self.last_error}); "
+                "mouse/keyboard injection over Wi-Fi requires uinput permission.",
+                file=sys.stderr,
+                flush=True,
+            )
 
-    def _ensure_backend(self):
-        if self._uinput is None:
-            try:
-                self._uinput = _UInputBackend()
-            except OSError:
-                self._uinput = None
+    @property
+    def backend_name(self):
+        if self._uinput is not None:
+            return "uinput"
+        if self._ydotool:
+            return "ydotool"
+        if self._xdotool and os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
+            return "xdotool"
+        return None
+
+    @property
+    def available(self):
+        return self.backend_name is not None
+
+    def _ensure_backend(self, force=False):
+        if self._uinput is not None:
+            return
+        now = time.monotonic()
+        if not force and now - self._last_probe < 3.0:
+            return
+        self._last_probe = now
+        try:
+            self._uinput = _UInputBackend()
+            self.last_error = None
+        except OSError as err:
+            self._uinput = None
+            self.last_error = err
+
+    def _reset_uinput(self, err):
+        self.last_error = err
+        if self._uinput is not None:
+            self._uinput.close()
+            self._uinput = None
 
     def mouse(self, button=0, dx=0, dy=0, wheel=0, pan=0):
         button &= 0x07
+        self._ensure_backend()
         if self._uinput is not None:
-            changed = False
-            if dx:
-                self._uinput.emit(EV_REL, REL_X, dx)
-                changed = True
-            if dy:
-                self._uinput.emit(EV_REL, REL_Y, dy)
-                changed = True
+            try:
+                changed = False
+                if dx:
+                    self._uinput.emit(EV_REL, REL_X, dx)
+                    changed = True
+                if dy:
+                    self._uinput.emit(EV_REL, REL_Y, dy)
+                    changed = True
+                if button != self._buttons:
+                    for mask, code in ((1, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)):
+                        was, now = bool(self._buttons & mask), bool(button & mask)
+                        if now != was:
+                            self._uinput.emit(EV_KEY, code, 1 if now else 0)
+                            changed = True
+                    self._buttons = button
+                if wheel:
+                    self._uinput.emit(EV_REL, REL_WHEEL, wheel)
+                    changed = True
+                if pan:
+                    self._uinput.emit(EV_REL, REL_HWHEEL, pan)
+                    changed = True
+                if changed:
+                    self._uinput.syn()
+                return
+            except OSError as err:
+                self._reset_uinput(err)
+
+        if self._ydotool:
+            try:
+                if dx or dy:
+                    subprocess.run(
+                        [self._ydotool, "mousemove", "--", str(dx), str(dy)],
+                        timeout=2,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                if button != self._buttons:
+                    for mask, down_code, up_code in ((1, "0x40", "0x80"), (2, "0x41", "0x81"), (4, "0x42", "0x82")):
+                        was, now = bool(self._buttons & mask), bool(button & mask)
+                        if now and not was:
+                            subprocess.run([self._ydotool, "click", down_code], timeout=2,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                        elif was and not now:
+                            subprocess.run([self._ydotool, "click", up_code], timeout=2,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    self._buttons = button
+                if wheel or pan:
+                    subprocess.run(
+                        [self._ydotool, "mousemove", "-w", "--", str(pan), str(wheel)],
+                        timeout=2,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                return
+            except (OSError, subprocess.SubprocessError):
+                pass
+
+        if not self._xdotool or not os.getenv("DISPLAY"):
+            return
+        try:
+            if dx or dy:
+                subprocess.run([self._xdotool, "mousemove_relative", "--", str(dx), str(dy)],
+                               timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if button != self._buttons:
-                for mask, code in ((1, BTN_LEFT), (2, BTN_RIGHT), (4, BTN_MIDDLE)):
+                for mask, btn in ((1, "1"), (2, "3"), (4, "2")):
                     was, now = bool(self._buttons & mask), bool(button & mask)
-                    if now != was:
-                        self._uinput.emit(EV_KEY, code, 1 if now else 0)
-                        changed = True
+                    if now and not was:
+                        subprocess.run([self._xdotool, "mousedown", btn], timeout=2,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    elif was and not now:
+                        subprocess.run([self._xdotool, "mouseup", btn], timeout=2,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 self._buttons = button
             if wheel:
-                self._uinput.emit(EV_REL, REL_WHEEL, wheel)
-                changed = True
+                btn = "4" if wheel > 0 else "5"
+                subprocess.run([self._xdotool, "click", "--repeat", str(abs(wheel)), btn],
+                               timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if pan:
-                self._uinput.emit(EV_REL, REL_HWHEEL, pan)
-                changed = True
-            if changed:
-                self._uinput.syn()
-            return
-
-        if not self._xdotool:
-            return
-        if dx or dy:
-            subprocess.run([self._xdotool, "mousemove_relative", "--", str(dx), str(dy)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if button != self._buttons:
-            for mask, btn in ((1, "1"), (2, "3"), (4, "2")):
-                was, now = bool(self._buttons & mask), bool(button & mask)
-                if now and not was:
-                    subprocess.run([self._xdotool, "mousedown", btn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                elif was and not now:
-                    subprocess.run([self._xdotool, "mouseup", btn], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self._buttons = button
-        if wheel:
-            btn = "4" if wheel > 0 else "5"
-            subprocess.run([self._xdotool, "click", "--repeat", str(abs(wheel)), btn],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if pan:
-            btn = "7" if pan > 0 else "6"
-            subprocess.run([self._xdotool, "click", "--repeat", str(abs(pan)), btn],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                btn = "7" if pan > 0 else "6"
+                subprocess.run([self._xdotool, "click", "--repeat", str(abs(pan)), btn],
+                               timeout=2, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def key(self, mods=0, usage=0, repeat=1):
+        self._ensure_backend()
         if self._uinput is not None:
             mod_codes = [code for bit, code in MODIFIER_KEYS if mods & bit]
             main_code = HID_TO_LINUX.get(usage) if usage else None
             if not mod_codes and not main_code:
                 return
-            for idx in range(max(1, min(repeat, 20))):
-                if mod_codes:
-                    for c in mod_codes:
-                        self._uinput.emit(EV_KEY, c, 1)
-                    self._uinput.syn()
-                    time.sleep(0.008)
-                if main_code:
-                    self._uinput.emit(EV_KEY, main_code, 1)
-                    self._uinput.syn()
-                    time.sleep(0.008)
-                    self._uinput.emit(EV_KEY, main_code, 0)
-                    self._uinput.syn()
-                if mod_codes:
-                    time.sleep(0.008)
-                    for c in reversed(mod_codes):
-                        self._uinput.emit(EV_KEY, c, 0)
-                    self._uinput.syn()
-                if idx + 1 < repeat:
-                    time.sleep(0.03)
-            return
+            try:
+                for idx in range(max(1, min(repeat, 20))):
+                    if mod_codes:
+                        for c in mod_codes:
+                            self._uinput.emit(EV_KEY, c, 1)
+                        self._uinput.syn()
+                        time.sleep(0.008)
+                    if main_code:
+                        self._uinput.emit(EV_KEY, main_code, 1)
+                        self._uinput.syn()
+                        time.sleep(0.008)
+                        self._uinput.emit(EV_KEY, main_code, 0)
+                        self._uinput.syn()
+                    if mod_codes:
+                        time.sleep(0.008)
+                        for c in reversed(mod_codes):
+                            self._uinput.emit(EV_KEY, c, 0)
+                        self._uinput.syn()
+                    if idx + 1 < repeat:
+                        time.sleep(0.03)
+                return
+            except OSError as err:
+                self._reset_uinput(err)
 
-        if not self._xdotool:
+        if self._ydotool:
+            mod_codes = [code for bit, code in MODIFIER_KEYS if mods & bit]
+            main_code = HID_TO_LINUX.get(usage) if usage else None
+            if mod_codes or main_code:
+                seq = [f"{c}:1" for c in mod_codes]
+                if main_code:
+                    seq.extend([f"{main_code}:1", f"{main_code}:0"])
+                seq.extend([f"{c}:0" for c in reversed(mod_codes)])
+                try:
+                    for _ in range(max(1, min(repeat, 20))):
+                        subprocess.run([self._ydotool, "key", *seq], timeout=3,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    return
+                except (OSError, subprocess.SubprocessError):
+                    pass
+
+        if not self._xdotool or not os.getenv("DISPLAY"):
             return
         parts = [name for bit, name in MODIFIER_X11 if mods & bit]
         if usage and usage in HID_TO_X11:
             parts.append(HID_TO_X11[usage])
         if parts:
             combo = "+".join(parts)
-            subprocess.run([self._xdotool, "key", "--repeat", str(max(1, min(repeat, 20))), combo],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                subprocess.run([self._xdotool, "key", "--repeat", str(max(1, min(repeat, 20))), combo],
+                               timeout=3, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
     def release(self):
         if self._buttons:

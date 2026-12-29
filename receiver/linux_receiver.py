@@ -107,8 +107,9 @@ def stage_text(text):
     else:
         raise OSError(tr("no_desktop"))
     # The clipboard owner forks to serve selection requests. Do not pipe its stdout.
-    subprocess.run(cmd, input=text.encode("utf-8"), timeout=3, check=True,
+    subprocess.run(cmd, input=text.encode("utf-8"), timeout=5, check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.05)
 
 
 class Port:
@@ -129,7 +130,7 @@ class Port:
 
 
 class Interface:
-    def __init__(self, glib, gtk, loop, mic, prompts, indicator_module=None, on_wifi_toggle=None):
+    def __init__(self, glib, gtk, loop, mic, prompts, indicator_module=None, on_wifi_toggle=None, minimized=False):
         self.glib, self.gtk, self.loop, self.mic = glib, gtk, loop, mic
         self.prompts = prompts
         self.on_wifi_toggle = on_wifi_toggle
@@ -177,7 +178,8 @@ class Interface:
             button.connect("clicked", lambda *_: subprocess.Popen(["gnome-control-center","bluetooth"]))
             if shutil.which("gnome-control-center"):
                 box.add(button)
-            self.window.show_all()
+            if not (minimized and self.tray is not None):
+                self.window.show_all()
         elif sys.stdin.isatty() and prompts:
             glib.io_add_watch(sys.stdin, glib.IO_IN, self.command)
 
@@ -413,7 +415,10 @@ def run(args):
         if enabled:
             try:
                 wifi.start()
-                ui.show_wifi("wifi_ready", f" · PIN {wifi.pin}")
+                suffix = f" · PIN {wifi.pin}"
+                if not injector.available:
+                    suffix += tr("wifi_no_input")
+                ui.show_wifi("wifi_ready", suffix)
             except OSError:
                 wifi.stop()
                 ui.set_wifi_checked(False)
@@ -422,7 +427,16 @@ def run(args):
             wifi.stop()
             ui.show_wifi("wifi_off")
 
-    ui = Interface(GLib, gtk, loop, mic, not args.no_prompts, indicator_module, on_wifi_toggle=toggle_wifi)
+    ui = Interface(
+        GLib,
+        gtk,
+        loop,
+        mic,
+        not args.no_prompts,
+        indicator_module,
+        on_wifi_toggle=toggle_wifi,
+        minimized=getattr(args, "minimized", False),
+    )
     wifi = WifiServer(
         "Ubuntu",
         languages.PREFERENCE.parent,
@@ -467,7 +481,7 @@ def run(args):
             if not peer.Get("org.bluez.Device1", "Paired", dbus_interface="org.freedesktop.DBus.Properties"):
                 raise dbus.exceptions.DBusException("Pair device first", name="org.bluez.Error.Rejected")
             conn = socket.socket(fileno=fd.take())
-            conn.settimeout(5)
+            conn.settimeout(20)
             self.connection, self.device = conn, device
             self.worker = threading.Thread(target=self.serve, args=(conn,), daemon=True)
             self.worker.start()
@@ -525,6 +539,7 @@ def run(args):
 if __name__ == "__main__":
     parser = languages.parser("linux_description")
     parser.add_argument("--gui", action="store_true", help=tr("gui"))
+    parser.add_argument("--minimized", action="store_true", help="Start minimized in system tray")
     parser.add_argument("--channel", type=int, default=22, choices=range(1,31))
     parser.add_argument("--no-prompts", action="store_true", help=tr("no_prompts"))
     parser.add_argument("--wifi", action="store_true", help=tr("wifi_flag"))
