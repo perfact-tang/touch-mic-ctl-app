@@ -3,8 +3,12 @@ package com.vibecodingjapan.touchmicctl
 import android.Manifest.permission.*
 import android.annotation.SuppressLint
 import android.bluetooth.*
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.MediaStore
 import androidx.core.net.toUri
 import android.os.*
 import android.provider.Settings
@@ -18,8 +22,12 @@ import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.*
+import java.io.ByteArrayOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-enum class Page { DEVICES, SETTINGS, HELP, KEY, MIC, BACKUP, IMPORT, TEXT, PICKER }
+enum class Page { DEVICES, SETTINGS, HELP, KEY, MIC, BACKUP, IMPORT, TEXT, PICKER, SCREENSHOT }
 
 @SuppressLint("MissingPermission")
 class MainActivity : ComponentActivity() {
@@ -54,6 +62,10 @@ class MainActivity : ComponentActivity() {
         private set
     var draft by mutableStateOf("")
     var sendError by mutableIntStateOf(0)
+    var screenshotBytes by mutableStateOf<ByteArray?>(null)
+    var screenshotLoading by mutableStateOf(false)
+    var screenshotError by mutableIntStateOf(0)
+    var screenshotFullscreen by mutableStateOf(false)
     val mic = Microphone {
         micError = it
         if (foreground) page = Page.MIC
@@ -127,6 +139,57 @@ class MainActivity : ComponentActivity() {
             else {
                 importing = data
                 page = Page.IMPORT
+            }
+        }
+    }
+    private val pickImage = registerForActivityResult(GetContent()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        if (!connected) return@registerForActivityResult message(uiText(R.string.connect_first))
+        if (commands.busy) return@registerForActivityResult message(uiText(R.string.send_wait))
+        sendError = 0
+        lifecycleScope.launch {
+            val prepared = withContext(Dispatchers.IO) { prepareImageForUpload(uri) }
+            if (prepared == null) {
+                sendError = R.string.image_read_failed
+                return@launch
+            }
+            val (ext, bytes) = prepared
+            val mac = profile.mac
+            val wf = wifi.active
+            if (wf != null) {
+                val tok = wifi.savedToken(wf.id) ?: return@launch message(uiText(R.string.connect_first))
+                commands.sendImageWifi(wf, tok, ext, bytes) { result ->
+                    if (wifi.active != wf || !foreground) return@sendImageWifi
+                    when (result) {
+                        CommandProtocol.STAGED -> {
+                            wifi.paste(mac)
+                            page = null
+                            message(uiText(R.string.image_pasted_saved))
+                        }
+                        CommandProtocol.SAVED_ONLY -> {
+                            page = null
+                            message(uiText(R.string.image_saved_only))
+                        }
+                        else -> sendError = R.string.image_send_failed
+                    }
+                }
+                return@launch
+            }
+            val host = pad.active ?: return@launch message(uiText(R.string.connect_first))
+            commands.sendImage(host, profile.os, ext, bytes) { result ->
+                if (pad.active != host || !foreground) return@sendImage
+                when (result) {
+                    CommandProtocol.STAGED -> {
+                        pad.paste(host, mac)
+                        page = null
+                        message(uiText(R.string.image_pasted_saved))
+                    }
+                    CommandProtocol.SAVED_ONLY -> {
+                        page = null
+                        message(uiText(R.string.image_saved_only))
+                    }
+                    else -> sendError = R.string.image_send_failed
+                }
             }
         }
     }
@@ -398,6 +461,106 @@ class MainActivity : ComponentActivity() {
     }
 
     fun pickFile() = openFile.launch(arrayOf("application/json", "text/json", "text/plain", "application/octet-stream"))
+
+    fun pickAndSendImage() {
+        if (!connected) {
+            message(uiText(R.string.connect_first))
+            page = Page.DEVICES
+            return
+        }
+        if (commands.busy) return message(uiText(R.string.send_wait))
+        sendError = 0
+        pickImage.launch("image/*")
+    }
+
+    private fun prepareImageForUpload(uri: android.net.Uri): Pair<String, ByteArray>? {
+        return runCatching {
+            val mime = contentResolver.getType(uri).orEmpty().lowercase()
+            val raw = checkNotNull(contentResolver.openInputStream(uri)).use { it.readBytes() }
+            if (raw.isEmpty()) return null
+            if (raw.size <= 2 * 1024 * 1024 && (mime.contains("jpeg") || mime.contains("jpg") || mime.contains("png"))) {
+                val ext = if (mime.contains("png")) "png" else "jpg"
+                return ext to raw
+            }
+            val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return null
+            val maxDim = 2048
+            val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
+                val ratio = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height)
+                Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt().coerceAtLeast(1),
+                    (bmp.height * ratio).toInt().coerceAtLeast(1), true)
+            } else bmp
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle()
+            val encoded = out.toByteArray()
+            if (encoded.size in 1..CommandProtocol.MAX_IMAGE_BYTES) "jpg" to encoded else null
+        }.getOrNull()
+    }
+
+    fun captureScreenshot() {
+        if (!connected) {
+            message(uiText(R.string.connect_first))
+            page = Page.DEVICES
+            return
+        }
+        if (commands.busy) return message(uiText(R.string.send_wait))
+        screenshotLoading = true
+        screenshotError = 0
+        screenshotBytes = null
+        screenshotFullscreen = false
+        page = Page.SCREENSHOT
+        val onDone: (ByteArray?) -> Unit = { data ->
+            screenshotLoading = false
+            if (data != null && data.isNotEmpty()) {
+                screenshotBytes = data
+            } else {
+                screenshotError = R.string.screenshot_failed
+            }
+        }
+        val wf = wifi.active
+        if (wf != null) {
+            val tok = wifi.savedToken(wf.id)
+            if (tok != null) commands.captureScreenshotWifi(wf, tok, onDone)
+            else onDone(null)
+            return
+        }
+        val host = pad.active
+        if (host != null) commands.captureScreenshot(host, profile.os, onDone)
+        else onDone(null)
+    }
+
+    fun saveScreenshotToGallery() {
+        val data = screenshotBytes ?: return
+        val isPng = data.size >= 4 && data[0] == 0x89.toByte() && data[1] == 0x50.toByte()
+        val ext = if (isPng) "png" else "jpg"
+        val mime = if (isPng) "image/png" else "image/jpeg"
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        val name = "TouchMic-$stamp.$ext"
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, mime)
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TouchMic")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val uri = checkNotNull(contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values))
+                    checkNotNull(contentResolver.openOutputStream(uri)).use { it.write(data) }
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                        contentResolver.update(uri, values, null, null)
+                    }
+                    true
+                }.getOrDefault(false)
+            }
+            message(if (ok) uiText(R.string.screenshot_saved) else uiText(R.string.write_failed))
+        }
+    }
 
     fun restore(items: List<Profile>) {
         if (!upsert(items)) return

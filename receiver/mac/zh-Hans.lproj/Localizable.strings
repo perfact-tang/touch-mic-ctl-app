@@ -29,3 +29,4 @@
 "wifi_off" = "Wi-Fi 已关闭";
 "wifi_ready" = "Wi-Fi 已就绪 · PIN %@";
 "wifi_connected" = "Wi-Fi 已连接 · %@";
+"open_images" = "打开接收图片文件夹";

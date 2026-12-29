@@ -121,6 +121,51 @@ static void sendFn(int count) {
     return YES;
 }
 
+- (NSURL *)receivedImagesURL {
+    NSURL *pics = [NSFileManager.defaultManager URLsForDirectory:NSPicturesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *dir = [pics URLByAppendingPathComponent:@"TouchMic" isDirectory:YES];
+    if (dir) {
+        [NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    return dir;
+}
+
+- (void)openImagesFolder {
+    NSURL *dir = [self receivedImagesURL];
+    if (dir) [NSWorkspace.sharedWorkspace openURL:dir];
+}
+
+- (NSData *)wifiCaptureScreenshot {
+    CGImageRef cgImg = CGDisplayCreateImage(CGMainDisplayID());
+    if (!cgImg) return nil;
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cgImg];
+    CGImageRelease(cgImg);
+    return [rep representationUsingType:NSBitmapImageFileTypeJPEG
+                             properties:@{NSImageCompressionFactor: @0.85}];
+}
+
+- (NSInteger)wifiStageImage:(NSData *)data ext:(NSString *)ext {
+    NSURL *dir = [self receivedImagesURL];
+    if (!dir || !data.length) return 0;
+    NSString *clean = [ext.lowercaseString isEqualToString:@"png"] ? @"png" : @"jpg";
+    NSDateFormatter *fmt = [NSDateFormatter new];
+    fmt.dateFormat = @"yyyyMMdd-HHmmss";
+    NSString *stamp = [fmt stringFromDate:[NSDate date]];
+    NSURL *dest = [dir URLByAppendingPathComponent:[NSString stringWithFormat:@"TouchMic-%@.%@", stamp, clean]];
+    int idx = 1;
+    while ([NSFileManager.defaultManager fileExistsAtPath:dest.path]) {
+        dest = [dir URLByAppendingPathComponent:[NSString stringWithFormat:@"TouchMic-%@-%d.%@", stamp, idx++, clean]];
+    }
+    if (![data writeToURL:dest atomically:YES]) return 0;
+    NSImage *image = [[NSImage alloc] initWithData:data];
+    if (image) {
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        [board clearContents];
+        if ([board writeObjects:@[image]]) return 1;
+    }
+    return 2;
+}
+
 - (void)rebuildMenu {
     NSMenu *menu = [[NSMenu alloc] init];
     info = [menu addItemWithTitle:TM(@"starting") action:nil keyEquivalent:@""];
@@ -135,6 +180,7 @@ static void sendFn(int count) {
         [menu addItemWithTitle:TM(@"driver") action:@selector(driver) keyEquivalent:@""].target = self;
     }
     [menu addItemWithTitle:TM(@"open_sound") action:@selector(soundSettings) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:TM(@"open_images") action:@selector(openImagesFolder) keyEquivalent:@""].target = self;
     NSMenuItem *language = [menu addItemWithTitle:TM(@"language") action:nil keyEquivalent:@""];
     NSMenu *options = [[NSMenu alloc] initWithTitle:language.title];
     NSArray *codes = @[@"system", @"zh-Hans", @"ja", @"en"];

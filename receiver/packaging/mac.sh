@@ -11,7 +11,7 @@ cd "$temp"
 pkgbuild --analyze --root payload components.plist
 plutil -replace 0.BundleIsRelocatable -bool NO components.plist
 pkgbuild --root payload --component-plist components.plist --install-location /Applications \
-    --identifier com.vibecodingjapan.touchmicctl.receiver.pkg --version 1.3.0 --ownership recommended TouchMic.pkg
+    --identifier com.vibecodingjapan.touchmicctl.receiver.pkg --version 1.4.0 --ownership recommended TouchMic.pkg
 cat > welcome.html <<'HTML'
 <html><head><meta charset="utf-8"></head><body style="font:15px -apple-system">
 <h2>TouchMic Receiver</h2>
@@ -31,7 +31,7 @@ cat >distribution.xml <<'XML'
 <choice id="receiver" title="TouchMic Receiver" visible="false">
 <pkg-ref id="com.vibecodingjapan.touchmicctl.receiver.pkg"/>
 </choice>
-<pkg-ref id="com.vibecodingjapan.touchmicctl.receiver.pkg" version="1.3.0">TouchMic.pkg</pkg-ref>
+<pkg-ref id="com.vibecodingjapan.touchmicctl.receiver.pkg" version="1.4.0">TouchMic.pkg</pkg-ref>
 </installer-gui-script>
 XML
 mkdir -p resources/{en,ja,zh-Hans}.lproj
@@ -52,4 +52,4 @@ cat >resources/ja.lproj/welcome.html <<'HTML'
 <p>テキストはすぐに送信できます。マイクを使うには TouchMic メニューから BlackHole 2ch を入手してください。「言語」から表示言語を変更できます。</p>
 </body></html>
 HTML
-productbuild --distribution distribution.xml --package-path . --resources resources "$root/dist/TouchMic-Mac-1.3.0.pkg"
+productbuild --distribution distribution.xml --package-path . --resources resources "$root/dist/TouchMic-Mac-1.4.0.pkg"

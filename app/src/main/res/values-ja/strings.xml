@@ -246,4 +246,16 @@
     <string name="wifi_pin_wrong">"PIN が正しくありません。パソコンの表示を確認して再試行してください。"</string>
     <string name="wifi_scan_failed">"Wi-Fi スキャンを開始できません。ネットワークを確認してください。"</string>
     <string name="wifi_connect_failed">"Wi-Fi で接続できません。同じネットワークで受信アプリが起動しているか確認してください。"</string>
+    <string name="pc_screenshot">"パソコンのスクリーンショット"</string>
+    <string name="screenshot_loading">"パソコンの画面を取得しています…"</string>
+    <string name="screenshot_failed">"スクリーンショットを取得できません。パソコンの TouchMic を最新にし、画面収録の権限を確認してください。"</string>
+    <string name="screenshot_saved">"Pictures/TouchMic に保存しました"</string>
+    <string name="screenshot_retake">"もう一度取得"</string>
+    <string name="view">"表示"</string>
+    <string name="send_image">"画像を送信"</string>
+    <string name="send_image_hint">"画像をパソコンのクリップボードに入れて貼り付けを試み、さらにパソコンの Pictures/TouchMic フォルダへ必ず保存します。"</string>
+    <string name="image_pasted_saved">"画像を貼り付け、パソコンの Pictures/TouchMic に保存しました"</string>
+    <string name="image_saved_only">"画像をパソコンの Pictures/TouchMic に保存しました"</string>
+    <string name="image_read_failed">"選択した画像を読み込めません。"</string>
+    <string name="image_send_failed">"画像を送信できません。パソコンの TouchMic が起動しているか確認してください。"</string>
 </resources>

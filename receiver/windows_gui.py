@@ -16,11 +16,13 @@ def main():
     import serial
     import serial.tools.list_ports
     import sounddevice as sd
+    from media_store import received_images_dir
     from touchmic import choose_output, receive
     from wifi_input_win import WindowsInjector
     from wifi_server import WifiServer
     from windows_bt import BluetoothServer, SocketPort, list_targets, parse_target
     from windows_input import InputSwitch, stage_text
+    from windows_media import capture_screenshot, stage_image
 
     home = Path(__file__).resolve().parent
     config = home.parent / "port.txt"
@@ -40,6 +42,7 @@ def main():
     TRAY_ID = 1
     MENU_SHOW = 201
     MENU_QUIT = 202
+    MENU_IMAGES = 203
 
     switcher = InputSwitch()
     running = False
@@ -88,6 +91,7 @@ def main():
     def show_tray_menu():
         menu = gui.CreatePopupMenu()
         gui.AppendMenu(menu, wc.MF_STRING, MENU_SHOW, tr("show_window"))
+        gui.AppendMenu(menu, wc.MF_STRING, MENU_IMAGES, tr("open_images"))
         gui.AppendMenu(menu, wc.MF_SEPARATOR, 0, "")
         gui.AppendMenu(menu, wc.MF_STRING, MENU_QUIT, tr("quit"))
         x, y = gui.GetCursorPos()
@@ -143,6 +147,8 @@ def main():
         stage_text,
         Events(),
         on_status=show_wifi,
+        capture_screen=capture_screenshot,
+        stage_image=stage_image,
     )
 
     def set_wifi(enabled):
@@ -171,7 +177,14 @@ def main():
                             show("waiting_port", display)
                             client = server.accept()
                             try:
-                                receive(SocketPort(client), stream, stage_text, Events())
+                                receive(
+                                    SocketPort(client),
+                                    stream,
+                                    stage_text,
+                                    Events(),
+                                    capture_screen=capture_screenshot,
+                                    stage_image=stage_image,
+                                )
                             except (EOFError, OSError, sd.PortAudioError):
                                 pass
                             finally:
@@ -189,7 +202,14 @@ def main():
             try:
                 show("waiting_port", display)
                 with serial.Serial(target, 115200, timeout=2, write_timeout=2) as link:
-                    receive(link, stream, stage_text, Events())
+                    receive(
+                        link,
+                        stream,
+                        stage_text,
+                        Events(),
+                        capture_screen=capture_screenshot,
+                        stage_image=stage_image,
+                    )
                     link.flush()
             except (OSError, sd.PortAudioError, serial.SerialException):
                 if stop_event.is_set():
@@ -234,6 +254,8 @@ def main():
             action = wp & 0xffff
             if action == MENU_SHOW:
                 restore_window()
+            elif action == MENU_IMAGES:
+                os.startfile(str(received_images_dir()))
             elif action == MENU_QUIT:
                 gui.DestroyWindow(hwnd)
             elif action == 16 and (wp >> 16) == wc.CBN_SELCHANGE:

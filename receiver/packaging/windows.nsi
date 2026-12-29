@@ -8,10 +8,10 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 AutoCloseWindow true
 ShowInstDetails nevershow
-VIProductVersion "1.3.0.0"
+VIProductVersion "1.4.0.0"
 VIAddVersionKey "ProductName" "TouchMic Receiver"
 VIAddVersionKey "FileDescription" "TouchMic Receiver Setup"
-VIAddVersionKey "FileVersion" "1.3.0"
+VIAddVersionKey "FileVersion" "1.4.0"
 VIAddVersionKey "LegalCopyright" "GPL-3.0"
 LoadLanguageFile "${NSISDIR}\\Contrib\\Language files\\English.nlf"
 LoadLanguageFile "${NSISDIR}\\Contrib\\Language files\\SimpChinese.nlf"
@@ -49,7 +49,7 @@ Section
   CreateShortCut "$DESKTOP\TouchMic.lnk" "$INSTDIR\runtime\pythonw.exe" ' "$INSTDIR\runtime\windows_gui.py"' "$INSTDIR\runtime\touchmic.ico"
   CreateShortCut "$SMPROGRAMS\TouchMic.lnk" "$INSTDIR\runtime\pythonw.exe" ' "$INSTDIR\runtime\windows_gui.py"' "$INSTDIR\runtime\touchmic.ico"
   WriteRegStr HKCU "${KEY}" "DisplayName" "TouchMic Receiver"
-  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.3.0"
+  WriteRegStr HKCU "${KEY}" "DisplayVersion" "1.4.0"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\runtime\touchmic.ico"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   Exec '"$INSTDIR\runtime\pythonw.exe" "$INSTDIR\runtime\windows_gui.py"'

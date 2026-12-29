@@ -7,8 +7,14 @@ import time
 
 HELLO = b"TMC1MIC!"
 TEXT = b"TMC1TXT!"
+SCREENSHOT = b"TMC1SCR!"
+PICTURE = b"TMC1PIC!"
 READY = b"TMC1RDY!"
+IMG_OK = b"TMC1IMG!"
+IMG_ERR = b"TMC1ERR!"
+IMG_SAVED = b"TMC1SAV!"
 FRAME = b"PCM!"
+MAX_IMAGE_BYTES = 16 * 1024 * 1024
 SAMPLES = struct.Struct("<320h")
 STEREO = struct.Struct("<1920h")
 
@@ -45,9 +51,58 @@ def receive_text(port, stage):
     port.write(b"TMC1PST!")
 
 
-def receive(port, make_stream, stage=None, switcher=None, mono=False):
+def receive_picture(port, stage_image):
+    if stage_image is None:
+        port.write(IMG_ERR)
+        return
+    port.write(b"TMC1INP!")
+    ext_len_raw = port.read(1)
+    if len(ext_len_raw) != 1:
+        return
+    ext_len = ext_len_raw[0]
+    if not 1 <= ext_len <= 8:
+        return
+    ext_raw = port.read(ext_len)
+    if len(ext_raw) != ext_len:
+        return
+    header = port.read(4)
+    if len(header) != 4:
+        return
+    size = int.from_bytes(header, "big")
+    if not 1 <= size <= MAX_IMAGE_BYTES:
+        return
+    data = port.read(size)
+    if len(data) != size:
+        return
+    try:
+        ext = ext_raw.decode("ascii", errors="ignore")
+        result = stage_image(data, ext)
+        clipboard_ok = bool(result[1]) if isinstance(result, tuple) else bool(result)
+    except Exception:
+        print(tr("clipboard_failed"), flush=True)
+        port.write(IMG_ERR)
+        return
+    port.write(b"TMC1PST!" if clipboard_ok else IMG_SAVED)
+
+
+def receive_screenshot(port, capture_screen):
+    if capture_screen is None:
+        port.write(IMG_ERR)
+        return
+    try:
+        data = capture_screen()
+    except Exception:
+        port.write(IMG_ERR)
+        return
+    if not data or len(data) > MAX_IMAGE_BYTES:
+        port.write(IMG_ERR)
+        return
+    port.write(IMG_OK + len(data).to_bytes(4, "big") + data)
+
+
+def receive(port, make_stream, stage=None, switcher=None, mono=False, capture_screen=None, stage_image=None):
     prefix = bytearray()
-    while prefix not in (HELLO, TEXT):
+    while prefix not in (HELLO, TEXT, SCREENSHOT, PICTURE):
         part = port.read(1)
         if not part:
             prefix.clear()
@@ -90,6 +145,10 @@ def receive(port, make_stream, stage=None, switcher=None, mono=False):
                     switcher.signal("stop")
     if prefix == TEXT:
         receive_text(port, stage)
+    elif prefix == SCREENSHOT:
+        receive_screenshot(port, capture_screen)
+    elif prefix == PICTURE:
+        receive_picture(port, stage_image)
 
 
 def choose_output(devices, requested):

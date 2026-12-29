@@ -29,3 +29,4 @@
 "wifi_off" = "Wi-Fi オフ";
 "wifi_ready" = "Wi-Fi 待機中 · PIN %@";
 "wifi_connected" = "Wi-Fi 接続中 · %@";
+"open_images" = "受信画像フォルダを開く";

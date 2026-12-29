@@ -201,7 +201,7 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
         @"name": host,
         @"os": @"macOS",
         @"port": @(kControlPort),
-        @"version": @"1.3.0"
+        @"version": @"1.4.0"
     };
     return [NSJSONSerialization dataWithJSONObject:payload options:0 error:nil];
 }
@@ -275,13 +275,18 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
         memcpy(reply + 9, tokData.bytes, tokData.length);
         if (!writeAll(fd, reply, 9 + tokData.length)) { close(fd); return; }
         [self serveControl:fd peerName:peer];
-    } else if (memcmp(magic, "TMC1WTXT", 8) == 0 || memcmp(magic, "TMC1WFUN", 8) == 0) {
+    } else if (memcmp(magic, "TMC1WTXT", 8) == 0 || memcmp(magic, "TMC1WFUN", 8) == 0 ||
+               memcmp(magic, "TMC1WSCR", 8) == 0 || memcmp(magic, "TMC1WPIC", 8) == 0) {
         uint8_t tokLen = 0;
         if (!readExact(fd, &tokLen, 1)) { close(fd); return; }
         NSMutableData *tokBuf = [NSMutableData dataWithLength:tokLen];
         if (tokLen && !readExact(fd, tokBuf.mutableBytes, tokLen)) { close(fd); return; }
         NSString *tok = [[NSString alloc] initWithData:tokBuf encoding:NSASCIIStringEncoding] ?: @"";
         if (![self hasToken:tok]) { writeAll(fd, "TMC1DENY", 8); close(fd); return; }
+        if (memcmp(magic, "TMC1WSCR", 8) == 0 || memcmp(magic, "TMC1WPIC", 8) == 0) {
+            struct timeval longTv = { .tv_sec = 20, .tv_usec = 0 };
+            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &longTv, sizeof(longTv));
+        }
         uint8_t cmd[8];
         if (!readExact(fd, cmd, 8)) { close(fd); return; }
         if (memcmp(cmd, "TMC1TXT!", 8) == 0) {
@@ -306,6 +311,35 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
             __block BOOL ok = NO;
             dispatch_sync(dispatch_get_main_queue(), ^{ ok = [self.delegate wifiSendFn:count]; });
             writeAll(fd, ok ? "TMC1OK!!" : "TMC1AX!!", 8);
+        } else if (memcmp(cmd, "TMC1SCR!", 8) == 0) {
+            __block NSData *shot = nil;
+            dispatch_sync(dispatch_get_main_queue(), ^{ shot = [self.delegate wifiCaptureScreenshot]; });
+            if (shot.length > 0 && shot.length <= 16777216) {
+                uint32_t netSize = htonl((uint32_t)shot.length);
+                if (writeAll(fd, "TMC1IMG!", 8) && writeAll(fd, &netSize, 4)) {
+                    writeAll(fd, shot.bytes, shot.length);
+                }
+            } else {
+                writeAll(fd, "TMC1ERR!", 8);
+            }
+        } else if (memcmp(cmd, "TMC1PIC!", 8) == 0) {
+            if (!writeAll(fd, "TMC1INP!", 8)) { close(fd); return; }
+            uint8_t extLen = 0;
+            if (!readExact(fd, &extLen, 1) || extLen < 1 || extLen > 8) { close(fd); return; }
+            char extBuf[9] = {0};
+            if (!readExact(fd, extBuf, extLen)) { close(fd); return; }
+            uint32_t netSize = 0;
+            if (!readExact(fd, &netSize, 4)) { close(fd); return; }
+            uint32_t size = ntohl(netSize);
+            if (size == 0 || size > 16777216) { close(fd); return; }
+            NSMutableData *imgData = [NSMutableData dataWithLength:size];
+            if (!readExact(fd, imgData.mutableBytes, size)) { close(fd); return; }
+            NSString *ext = [NSString stringWithUTF8String:extBuf] ?: @"jpg";
+            __block NSInteger res = 0;
+            dispatch_sync(dispatch_get_main_queue(), ^{ res = [self.delegate wifiStageImage:imgData ext:ext]; });
+            if (res == 1) writeAll(fd, "TMC1PST!", 8);
+            else if (res == 2) writeAll(fd, "TMC1SAV!", 8);
+            else writeAll(fd, "TMC1ERR!", 8);
         }
         close(fd);
     } else {

@@ -15,6 +15,8 @@ SCAN_MAGIC = b"TMC1SCAN"
 CTRL_MAGIC = b"TMC1WIF1"
 TEXT_MAGIC = b"TMC1WTXT"
 MIC_MAGIC = b"TMC1WMIC"
+SCR_MAGIC = b"TMC1WSCR"
+PIC_MAGIC = b"TMC1WPIC"
 AUTH_OK = b"TMC1AUTH"
 AUTH_DENY = b"TMC1DENY"
 
@@ -130,6 +132,8 @@ class WifiServer:
         on_status=None,
         discovery_port=DISCOVERY_PORT,
         control_port=CONTROL_PORT,
+        capture_screen=None,
+        stage_image=None,
     ):
         self.os_name = os_name
         self.config = WifiConfig(config_dir)
@@ -141,6 +145,8 @@ class WifiServer:
         self.on_status = on_status
         self.discovery_port = discovery_port
         self.control_port = control_port
+        self.capture_screen = capture_screen
+        self.stage_image = stage_image
         self.pin = f"{secrets.randbelow(1_000_000):06d}"
         self.hostname = socket.gethostname() or f"TouchMic-{os_name}"
         self._stop = threading.Event()
@@ -233,7 +239,7 @@ class WifiServer:
                 "name": self.hostname,
                 "os": self.os_name,
                 "port": self.control_port,
-                "version": "1.3.0",
+                "version": "1.4.0",
             },
             separators=(",", ":"),
         ).encode("utf-8")
@@ -297,13 +303,23 @@ class WifiServer:
                 port.write(AUTH_OK + bytes([len(token)]) + token.encode("ascii"))
                 is_control = True
                 self._serve_control(client, port, peer_name)
-            elif magic in (TEXT_MAGIC, MIC_MAGIC):
+            elif magic in (TEXT_MAGIC, MIC_MAGIC, SCR_MAGIC, PIC_MAGIC):
                 tok_len = port.read(1)[0]
                 token = port.read(tok_len).decode("ascii", errors="strict")
                 if not self.config.has_token(token):
                     port.write(AUTH_DENY)
                     return
-                receive(port, self.make_stream, self.stage_text, self.switcher, mono=self.mono)
+                if magic in (SCR_MAGIC, PIC_MAGIC):
+                    client.settimeout(20.0)
+                receive(
+                    port,
+                    self.make_stream,
+                    self.stage_text,
+                    self.switcher,
+                    mono=self.mono,
+                    capture_screen=self.capture_screen,
+                    stage_image=self.stage_image,
+                )
         except (EOFError, OSError, UnicodeError, ValueError):
             pass
         finally:

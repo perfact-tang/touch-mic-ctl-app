@@ -1,8 +1,10 @@
 package com.vibecodingjapan.touchmicctl
 
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.foundation.*
@@ -20,11 +22,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 
 val Lime = Color(0xFFBEF58B)
 val Ink = Color(0xFF101214)
@@ -65,7 +71,8 @@ fun TouchMic(app: MainActivity) {
         val page = app.page
         if (page != null) {
             fun close() {
-                if (page == Page.TEXT) app.commands.cancel()
+                if (page == Page.TEXT || page == Page.SCREENSHOT) app.commands.cancel()
+                app.screenshotLoading = false
                 app.page = if (app.page == Page.IMPORT) Page.BACKUP else null
             }
             ModalBottomSheet(
@@ -74,6 +81,51 @@ fun TouchMic(app: MainActivity) {
                 containerColor = Panel, dragHandle = null
             ) {
                 key(page, app.selected) { SheetContents(app, page, ::close) }
+            }
+        }
+        val shot = app.screenshotBytes
+        if (app.screenshotFullscreen && shot != null) {
+            FullscreenScreenshotDialog(shot, onSave = app::saveScreenshotToGallery) {
+                app.screenshotFullscreen = false
+            }
+        }
+    }
+}
+
+@Composable
+private fun FullscreenScreenshotDialog(bytes: ByteArray, onSave: () -> Unit, onClose: () -> Unit) {
+    val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+    var scale by remember(bytes) { mutableFloatStateOf(1f) }
+    var offset by remember(bytes) { mutableStateOf(Offset.Zero) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Ink)) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = tr(R.string.pc_screenshot),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                        .pointerInput(bytes) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 5f)
+                                offset = if (scale > 1f) offset + pan else Offset.Zero
+                            }
+                        }
+                        .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y)
+                )
+            }
+            Row(
+                Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(onClick = onSave) {
+                    Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.save))
+                }
+                IconButton(onClick = onClose, modifier = Modifier.background(Panel.copy(0.85f), CircleShape)) {
+                    Icon(Icons.Rounded.Close, tr(R.string.close), tint = White)
+                }
             }
         }
     }
@@ -124,6 +176,9 @@ private fun TopBar(app: MainActivity, wide: Boolean) {
         Spacer(Modifier.weight(1f))
         IconButton(onClick = { app.page = Page.HELP }) {
             Icon(Icons.Rounded.TouchApp, tr(R.string.gestures), tint = White)
+        }
+        IconButton(onClick = { app.captureScreenshot() }) {
+            Icon(Icons.Rounded.ScreenshotMonitor, tr(R.string.pc_screenshot), tint = White)
         }
         IconButton(onClick = { app.page = Page.SETTINGS }) {
             Icon(Icons.Rounded.Settings, tr(R.string.settings), tint = White)

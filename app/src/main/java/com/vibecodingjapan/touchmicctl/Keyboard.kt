@@ -47,7 +47,19 @@ fun TextComposer(app: MainActivity) {
             fontSize = 13.sp, lineHeight = 19.sp)
         if (!connected) {
             Button(onClick = app::startBluetooth, modifier = Modifier.fillMaxWidth()) { Text(tr(R.string.connect)) }
-        } else if (!wide) SendButton(app, valid, Modifier.fillMaxWidth())
+        } else {
+            if (!wide) SendButton(app, valid, Modifier.fillMaxWidth())
+            OutlinedButton(
+                onClick = app::pickAndSendImage,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Image, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(tr(R.string.send_image))
+            }
+            Text(tr(R.string.send_image_hint), color = Grey, fontSize = 12.sp, lineHeight = 18.sp)
+        }
     }
     LaunchedEffect(Unit) { if (connected) focus.requestFocus() }
 }

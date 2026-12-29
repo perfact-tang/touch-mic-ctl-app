@@ -246,4 +246,16 @@
     <string name="wifi_pin_wrong">"Incorrect PIN. Check TouchMic on your computer and try again."</string>
     <string name="wifi_scan_failed">"Could not scan Wi-Fi. Check your network connection."</string>
     <string name="wifi_connect_failed">"Could not connect over Wi-Fi. Check that the receiver is running on the same network."</string>
+    <string name="pc_screenshot">"Computer screenshot"</string>
+    <string name="screenshot_loading">"Capturing computer screen…"</string>
+    <string name="screenshot_failed">"Could not capture screenshot. Check that TouchMic Receiver is updated and has screen permission."</string>
+    <string name="screenshot_saved">"Saved to Pictures/TouchMic"</string>
+    <string name="screenshot_retake">"Capture again"</string>
+    <string name="view">"View"</string>
+    <string name="send_image">"Send image"</string>
+    <string name="send_image_hint">"Copies the image to the computer clipboard to paste, and always saves a copy to Pictures/TouchMic on the computer."</string>
+    <string name="image_pasted_saved">"Image pasted and saved to Pictures/TouchMic"</string>
+    <string name="image_saved_only">"Image saved to Pictures/TouchMic on the computer"</string>
+    <string name="image_read_failed">"Could not read the selected image."</string>
+    <string name="image_send_failed">"Could not send image. Check that TouchMic Receiver is running."</string>
 </resources>

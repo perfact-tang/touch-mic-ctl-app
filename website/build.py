@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 DIST = HERE.parent / 'dist'
 OUT = HERE / 'build'
 HOST = 'https://touch-mic-ctl-app.web.app'
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 PLATFORMS = [
     ('apple', 'macOS 13+', f'TouchMic-Mac-{VERSION}.pkg'),
     ('windows', 'Windows 10 / 11', f'TouchMic-Windows-x64-{VERSION}.exe'),

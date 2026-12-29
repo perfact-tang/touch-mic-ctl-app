@@ -15,6 +15,8 @@ import tempfile
 import threading
 import time
 
+from linux_media import capture_screenshot, stage_image
+from media_store import received_images_dir
 from touchmic import receive
 from wifi_input_linux import LinuxInjector
 from wifi_server import WifiServer
@@ -137,7 +139,7 @@ class Interface:
         self.last_wifi_status = ("wifi_off", "")
         self.wifi_toggle = self.wifi_label = None
         self.wifi_updating = False
-        self.tray = self.tray_menu = self.tray_status = self.tray_show = self.tray_quit = None
+        self.tray = self.tray_menu = self.tray_status = self.tray_show = self.tray_images = self.tray_quit = None
         if gtk:
             self.window = gtk.Window(title="TouchMic")
             self.window.set_icon_name("touchmic")
@@ -186,16 +188,21 @@ class Interface:
         status_item.set_sensitive(False)
         show_item = gtk.MenuItem(label=tr("show_window"))
         show_item.connect("activate", lambda *_: self.present_window())
+        images_item = gtk.MenuItem(label=tr("open_images"))
+        images_item.connect("activate", lambda *_: subprocess.Popen(["xdg-open", str(received_images_dir())]))
         quit_item = gtk.MenuItem(label=tr("quit"))
         quit_item.connect("activate", lambda *_: self.quit())
         menu.append(status_item)
         menu.append(gtk.SeparatorMenuItem())
         menu.append(show_item)
+        if shutil.which("xdg-open"):
+            menu.append(images_item)
         menu.append(quit_item)
         menu.show_all()
         self.tray_menu = menu
         self.tray_status = status_item
         self.tray_show = show_item
+        self.tray_images = images_item
         self.tray_quit = quit_item
 
         if indicator_module is not None:
@@ -289,6 +296,8 @@ class Interface:
             self.wifi_toggle.set_label(tr("wifi_allow"))
         if self.tray_show:
             self.tray_show.set_label(tr("show_window"))
+        if self.tray_images:
+            self.tray_images.set_label(tr("open_images"))
         if self.tray_quit:
             self.tray_quit.set_label(tr("quit"))
         self.show(*self.last_status)
@@ -423,6 +432,8 @@ def run(args):
         ui,
         mono=True,
         on_status=lambda k, s="": GLib.idle_add(ui.show_wifi, k, s),
+        capture_screen=capture_screenshot,
+        stage_image=stage_image,
     )
     if args.wifi or (args.gui and wifi.config.is_enabled()):
         ui.set_wifi_checked(True)
@@ -464,7 +475,15 @@ def run(args):
         def serve(self, conn):
             with conn:
                 try:
-                    receive(Port(conn), mic.stream, stage_text, ui, mono=True)
+                    receive(
+                        Port(conn),
+                        mic.stream,
+                        stage_text,
+                        ui,
+                        mono=True,
+                        capture_screen=capture_screenshot,
+                        stage_image=stage_image,
+                    )
                 except (EOFError, ConnectionError, TimeoutError):
                     pass
                 except (OSError, subprocess.SubprocessError):

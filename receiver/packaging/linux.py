@@ -7,8 +7,8 @@ here = Path(__file__).resolve().parent
 root = here.parents[1]
 dist = root/'dist'
 dist.mkdir(exist_ok=True)
-version = "1.3.0"
-sources = {name:(here.parent/name).read_bytes() for name in ("linux_receiver.py","touchmic.py","languages.py","wifi_server.py","wifi_input_linux.py")}
+version = "1.4.0"
+sources = {name:(here.parent/name).read_bytes() for name in ("linux_receiver.py","touchmic.py","languages.py","media_store.py","linux_media.py","wifi_server.py","wifi_input_linux.py")}
 control = f"""Package: touchmic-receiver
 Version: {version}
 Section: sound
@@ -16,7 +16,7 @@ Priority: optional
 Architecture: all
 Maintainer: TouchMic Project <touchmic@localhost>
 Depends: python3 (>= 3.10), python3-dbus, python3-gi, gir1.2-gtk-3.0, bluez, pulseaudio-utils, wl-clipboard, xclip
-Recommends: gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1
+Recommends: gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1, gnome-screenshot | grim | scrot
 Description: TouchMic Bluetooth microphone and text receiver
  Receives microphone audio and Unicode text from a paired Android phone.
  Uses the desktop user's BlueZ and PipeWire-Pulse or PulseAudio session.

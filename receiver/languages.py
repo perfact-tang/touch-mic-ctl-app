@@ -134,4 +134,5 @@ MESSAGES = {
     "wifi_connected": ("Wi-Fi connected · ", "Wi-Fi 接続中 · ", "Wi-Fi 已连接 · "),
     "wifi_failed": ("Wi-Fi unavailable", "Wi-Fi を開始できません", "Wi-Fi 不可用"),
     "wifi_flag": ("Allow LAN Wi-Fi discovery and control", "同一 LAN からの Wi-Fi 検索と操作を許可", "允许局域网 Wi-Fi 扫描与操控"),
+    "open_images": ("Received images folder", "受信画像フォルダを開く", "打开接收图片文件夹"),
 }

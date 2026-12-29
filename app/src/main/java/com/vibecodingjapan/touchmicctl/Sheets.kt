@@ -1,6 +1,7 @@
 package com.vibecodingjapan.touchmicctl
 
 import android.annotation.SuppressLint
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,7 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 
@@ -28,6 +31,7 @@ fun SheetContents(app: MainActivity, page: Page, close: () -> Unit) {
         Page.HELP -> tr(R.string.gestures)
         Page.BACKUP -> tr(R.string.transfer)
         Page.IMPORT -> tr(R.string.choose_import)
+        Page.SCREENSHOT -> tr(R.string.pc_screenshot)
     }
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
         .padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 26.dp),
@@ -46,6 +50,7 @@ fun SheetContents(app: MainActivity, page: Page, close: () -> Unit) {
             Page.HELP -> GestureHelp()
             Page.BACKUP -> Migration(app, false)
             Page.IMPORT -> Migration(app, true)
+            Page.SCREENSHOT -> ScreenshotSheet(app)
         }
     }
 }
@@ -376,4 +381,50 @@ private fun GestureHelp() {
     Note(tr(R.string.four_help))
     HorizontalDivider(color = Hairline)
     Note(tr(R.string.gesture_hint))
+}
+
+@Composable
+private fun ScreenshotSheet(app: MainActivity) {
+    val bytes = app.screenshotBytes
+    when {
+        app.screenshotLoading -> {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Note(tr(R.string.screenshot_loading))
+        }
+        app.screenshotError != 0 -> {
+            Text(tr(app.screenshotError), color = Coral)
+            Button(onClick = app::captureScreenshot, modifier = Modifier.fillMaxWidth()) {
+                Text(tr(R.string.screenshot_retake))
+            }
+        }
+        bytes != null -> {
+            val bitmap = remember(bytes) { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = tr(R.string.pc_screenshot),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Ink)
+                        .clickable { app.screenshotFullscreen = true }
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { app.screenshotFullscreen = true }, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.Fullscreen, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.view))
+                }
+                Button(onClick = app::saveScreenshotToGallery, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.SaveAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr(R.string.save))
+                }
+            }
+            TextButton(onClick = app::captureScreenshot, modifier = Modifier.fillMaxWidth()) {
+                Text(tr(R.string.screenshot_retake))
+            }
+        }
+    }
 }
