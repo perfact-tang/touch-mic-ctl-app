@@ -277,16 +277,23 @@ class WifiPad(
             }
         }
         try {
+            var lastPingNs = System.nanoTime()
+            val pingIntervalNs = TimeUnit.SECONDS.toNanos(5)
             while (connGeneration == gen && !s.isClosed) {
-                val pkt = sendQueue.poll(5, TimeUnit.SECONDS)
-                if (pkt == null) {
+                val now = System.nanoTime()
+                val waitNs = (pingIntervalNs - (now - lastPingNs)).coerceAtLeast(1L)
+                val pkt = sendQueue.poll(waitNs, TimeUnit.NANOSECONDS)
+                if (pkt != null) {
+                    if (pkt.isEmpty()) break
+                    out.write(pkt)
+                    out.flush()
+                }
+                val after = System.nanoTime()
+                if (pkt == null || after - lastPingNs >= pingIntervalNs) {
                     out.write(4) // Ping keepalive
                     out.flush()
-                    continue
+                    lastPingNs = after
                 }
-                if (pkt.isEmpty()) break
-                out.write(pkt)
-                out.flush()
             }
         } catch (_: Exception) {
         } finally {

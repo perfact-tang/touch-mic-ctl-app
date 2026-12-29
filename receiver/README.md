@@ -14,7 +14,7 @@ Mac はメニューバーの TouchMic → 言語、Windows と Ubuntu は受信�
 
 ### Mac · macOS 13 以上，Apple 芯片或 Intel
 
-1. 更新前退出菜单栏已有的 TouchMic。双击 `TouchMic-Mac-1.3.0.pkg`，按安装器提示安装到当前用户目录，在个人「应用程序」文件夹打开 **TouchMic Receiver**。允许蓝牙访问。菜单栏出现 TouchMic 即可开始。登录后需要重新打开接收器。
+1. 更新前退出菜单栏已有的 TouchMic。双击 `TouchMic-Mac-1.3.0.pkg`，按安装器提示安装到「应用程序」文件夹（`/Applications`），打开 **TouchMic Receiver**。允许蓝牙访问。菜单栏出现 TouchMic 即可开始。登录后需要重新打开接收器。
 2. 使用麦克风需要 [BlackHole 2ch](https://existential.audio/blackhole/)。菜单也提供获取入口。驱动需单独授权安装，确认「音频 MIDI 设置」中为 48,000 Hz 双声道。已有可用驱动可跳过。若没有识别到设备，按驱动提示重启。
 3. 若蓝牙服务未就绪，从菜单点「重新连接蓝牙服务」。本地预览版应用使用临时签名，安装包未公证。其他 Mac 如遇安全提示，请核实来源和校验值后使用系统提供的确认流程，或本机从源码构建。
 

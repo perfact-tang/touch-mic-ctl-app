@@ -18,7 +18,7 @@ ZH = dict(
     platforms=["Apple 芯片和 Intel","64 位系统","推荐 24.04 LTS","命令行版"],
     install="安装说明", notice="Mac 安装包尚未公证。Windows 请先解压 ZIP，内含未签名的 .exe 安装程序。", get="下载", checksums="下载 SHA-256 校验文件",
     steps=[
-        ["双击安装包，安装到当前用户目录。从个人「应用程序」文件夹打开 TouchMic Receiver，允许访问蓝牙。菜单栏出现 TouchMic 后即可使用。",
+        ["双击安装包，按提示安装到「应用程序」文件夹。打开 TouchMic Receiver 并允许访问蓝牙。菜单栏出现 TouchMic 后即可使用。",
          "使用麦克风需另外安装 {blackhole}，在「音频 MIDI 设置」中确认双声道、48,000 Hz。会议软件的输入设备请选择 BlackHole 2ch。",
          "此预览版安装包未经 Apple 公证，macOS 可能阻止安装。"],
         ["先解压 ZIP，再双击其中的 .exe 安装程序。TouchMic 会自动检测内置或 USB 蓝牙适配器（也支持在「更多蓝牙设置 → COM 端口」添加的传入端口）。蓝牙适配器需支持经典蓝牙串口（SPP）。",
@@ -63,7 +63,7 @@ JA = dict(
     platforms=["Apple シリコン / Intel","64 ビット版","24.04 LTS 推奨","コマンドライン版"],
     install="インストール手順", notice="Mac 版は未公証です。Windows 版は ZIP を展開すると未署名の .exe インストーラーが入っています。", get="ダウンロード", checksums="SHA-256 チェックサムをダウンロード",
     steps=[
-        ["パッケージをダブルクリックし、現在のユーザ用にインストールします。ホームの「アプリケーション」から TouchMic Receiver を開き、Bluetooth の使用を許可します。メニューバーに TouchMic が表示されます。",
+        ["パッケージをダブルクリックして「アプリケーション」フォルダにインストールします。TouchMic Receiver を開き、Bluetooth の使用を許可します。メニューバーに TouchMic が表示されます。",
          "マイクを使う場合は別途 {blackhole} をインストールし、「Audio MIDI 設定」で 2 チャンネル、48,000 Hz を確認します。会議アプリの入力に BlackHole 2ch を指定してください。",
          "プレビュー版のパッケージは Apple の公証を受けていないため、macOS がインストールをブロックする場合があります。"],
         ["ZIP を展開して中の .exe をダブルクリックします。TouchMic は内蔵および USB Bluetooth アダプターを自動検出します（「その他の Bluetooth 設定 → COM ポート」で追加した着信ポートも利用可能）。アダプターは SPP 対応が必要です。",
@@ -108,7 +108,7 @@ EN = dict(
     platforms=["Apple silicon and Intel","64-bit","24.04 LTS recommended","Command line"],
     install="Installation guide", notice="The Mac package is not notarized. Extract the Windows ZIP to find the unsigned .exe installer.", get="Download", checksums="Download SHA-256 checksums",
     steps=[
-        ["Double-click the package and install for the current user. Open TouchMic Receiver from your personal Applications folder and allow Bluetooth access. Look for TouchMic in the menu bar.",
+        ["Double-click the package and install it to the Applications folder. Open TouchMic Receiver and allow Bluetooth access. Look for TouchMic in the menu bar.",
          "For audio, install {blackhole} separately. Check for two channels at 48,000 Hz in Audio MIDI Setup. Select BlackHole 2ch as the input in your meeting app.",
          "This preview package is not notarized by Apple. macOS may block installation."],
         ["Extract the ZIP and double-click the .exe inside. TouchMic automatically detects built-in and USB Bluetooth adapters (incoming ports added in More Bluetooth settings → COM Ports are also supported). Your Bluetooth adapter must support the Serial Port Profile (SPP).",

@@ -228,16 +228,22 @@ class LinuxInjector:
             if not mod_codes and not main_code:
                 return
             for idx in range(max(1, min(repeat, 20))):
-                for c in mod_codes:
-                    self._uinput.emit(EV_KEY, c, 1)
+                if mod_codes:
+                    for c in mod_codes:
+                        self._uinput.emit(EV_KEY, c, 1)
+                    self._uinput.syn()
+                    time.sleep(0.008)
                 if main_code:
                     self._uinput.emit(EV_KEY, main_code, 1)
-                self._uinput.syn()
-                if main_code:
+                    self._uinput.syn()
+                    time.sleep(0.008)
                     self._uinput.emit(EV_KEY, main_code, 0)
-                for c in reversed(mod_codes):
-                    self._uinput.emit(EV_KEY, c, 0)
-                self._uinput.syn()
+                    self._uinput.syn()
+                if mod_codes:
+                    time.sleep(0.008)
+                    for c in reversed(mod_codes):
+                        self._uinput.emit(EV_KEY, c, 0)
+                    self._uinput.syn()
                 if idx + 1 < repeat:
                     time.sleep(0.03)
             return

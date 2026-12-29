@@ -22,7 +22,7 @@ fun TextComposer(app: MainActivity) {
     val focus = remember { FocusRequester() }
     val wide = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val busy = app.commands.busy
-    val connected = app.pad.active != null
+    val connected = app.connected
     val bytes = app.draft.encodeToByteArray().size
     val valid = bytes in 1..CommandProtocol.MAX_BYTES && '\u0000' !in app.draft
     Column(verticalArrangement = Arrangement.spacedBy(if (wide) 5.dp else 10.dp)) {

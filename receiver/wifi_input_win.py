@@ -15,6 +15,14 @@ MOUSEEVENTF_MIDDLEDOWN = 0x0020
 MOUSEEVENTF_MIDDLEUP = 0x0040
 MOUSEEVENTF_WHEEL = 0x0800
 MOUSEEVENTF_HWHEEL = 0x1000
+MOUSEEVENTF_VIRTUALDESK = 0x4000
+MOUSEEVENTF_ABSOLUTE = 0x8000
+
+SM_XVIRTUALSCREEN = 76
+SM_YVIRTUALSCREEN = 77
+SM_CXVIRTUALSCREEN = 78
+SM_CYVIRTUALSCREEN = 79
+DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = ctypes.c_void_p(-4)
 
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
@@ -142,8 +150,47 @@ class WindowsInjector:
     def __init__(self):
         self._buttons = 0
         self._user32 = ctypes.windll.user32
+        self._enable_dpi_awareness()
         self._user32.SendInput.argtypes = [wt.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
         self._user32.SendInput.restype = wt.UINT
+        self._user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
+        self._user32.GetCursorPos.restype = wt.BOOL
+        self._user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        self._user32.GetSystemMetrics.restype = ctypes.c_int
+        self._user32.MapVirtualKeyW.argtypes = [wt.UINT, wt.UINT]
+        self._user32.MapVirtualKeyW.restype = wt.UINT
+
+    def _enable_dpi_awareness(self):
+        try:
+            fn = self._user32.SetProcessDpiAwarenessContext
+            fn.argtypes = [ctypes.c_void_p]
+            fn.restype = wt.BOOL
+            if fn(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2):
+                return
+        except Exception:
+            pass
+        try:
+            self._user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+    def _move_event(self, dx, dy):
+        pt = wt.POINT()
+        vw = self._user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+        vh = self._user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        if vw > 1 and vh > 1 and self._user32.GetCursorPos(ctypes.byref(pt)):
+            vx = self._user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+            vy = self._user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+            nx = max(vx, min(vx + vw - 1, pt.x + dx))
+            ny = max(vy, min(vy + vh - 1, pt.y + dy))
+            norm_x = int(((nx - vx) * 65535 + (vw - 1) // 2) // (vw - 1))
+            norm_y = int(((ny - vy) * 65535 + (vh - 1) // 2) // (vh - 1))
+            return self._mouse_event(
+                MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                dx=norm_x,
+                dy=norm_y,
+            )
+        return self._mouse_event(MOUSEEVENTF_MOVE, dx=dx, dy=dy)
 
     def _send(self, events):
         if not events:
@@ -158,14 +205,15 @@ class WindowsInjector:
 
     def _key_event(self, vk, extended=False, up=False):
         flags = (KEYEVENTF_EXTENDEDKEY if extended else 0) | (KEYEVENTF_KEYUP if up else 0)
+        scan = self._user32.MapVirtualKeyW(vk, 0) & 0xFFFF
         inp = _INPUT(type=INPUT_KEYBOARD)
-        inp.ki = _KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=0)
+        inp.ki = _KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)
         return inp
 
     def mouse(self, button=0, dx=0, dy=0, wheel=0, pan=0):
         events = []
         if dx or dy:
-            events.append(self._mouse_event(MOUSEEVENTF_MOVE, dx=dx, dy=dy))
+            events.append(self._move_event(dx, dy))
 
         prev = self._buttons
         button &= 0x07
@@ -196,12 +244,16 @@ class WindowsInjector:
         if not mod_keys and not main_key:
             return
         for idx in range(max(1, min(repeat, 20))):
-            events = [self._key_event(vk, ext, False) for vk, ext in mod_keys]
+            if mod_keys:
+                self._send([self._key_event(vk, ext, False) for vk, ext in mod_keys])
+                time.sleep(0.008)
             if main_key:
-                events.append(self._key_event(main_key[0], main_key[1], False))
-                events.append(self._key_event(main_key[0], main_key[1], True))
-            events.extend(self._key_event(vk, ext, True) for vk, ext in reversed(mod_keys))
-            self._send(events)
+                self._send([self._key_event(main_key[0], main_key[1], False)])
+                time.sleep(0.008)
+                self._send([self._key_event(main_key[0], main_key[1], True)])
+            if mod_keys:
+                time.sleep(0.008)
+                self._send([self._key_event(vk, ext, True) for vk, ext in reversed(mod_keys)])
             if idx + 1 < repeat:
                 time.sleep(0.03)
 

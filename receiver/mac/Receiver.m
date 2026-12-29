@@ -60,6 +60,15 @@ static void sendFn(int count) {
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    NSString *bundleId = NSBundle.mainBundle.bundleIdentifier;
+    if (bundleId.length) {
+        pid_t me = NSProcessInfo.processInfo.processIdentifier;
+        for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:bundleId]) {
+            if (app.processIdentifier != me) {
+                [app terminate];
+            }
+        }
+    }
     inputSwitch = [InputSwitch new];
     wifiServer = [WifiServer new];
     wifiServer.delegate = self;
@@ -158,7 +167,6 @@ static void sendFn(int count) {
 }
 
 - (void)shutdown {
-    [wifiServer stop];
     [self disconnect];
     [notification unregister];
     notification = nil;
@@ -166,7 +174,10 @@ static void sendFn(int count) {
     record = nil;
 }
 
-- (void)applicationWillTerminate:(NSNotification *)note { [self shutdown]; }
+- (void)applicationWillTerminate:(NSNotification *)note {
+    [wifiServer stop];
+    [self shutdown];
+}
 
 - (void)listen {
     [self shutdown];

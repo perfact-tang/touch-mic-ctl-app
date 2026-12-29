@@ -270,7 +270,7 @@ private fun Settings(app: MainActivity) {
     }
     Action(tr(R.string.gestures), Icons.Rounded.TouchApp) { app.page = Page.HELP }
     Action(tr(R.string.external_mic), Icons.Rounded.Mic) { app.micError = 0; app.page = Page.MIC }
-    if (p.address != TEMPLATE && app.pad.active == null) {
+    if (p.address != TEMPLATE && !app.connected) {
         var confirm by remember { mutableStateOf(false) }
         TextButton(onClick = { if (confirm) app.forget() else confirm = true }) {
             Text(if (confirm) tr(R.string.forget_confirm) else tr(R.string.forget), color = Coral)
@@ -355,9 +355,9 @@ private fun MicSetup(app: MainActivity) {
     Note(tr(R.string.mic_input_hint))
     Note(tr(R.string.mic_stop_hint))
     Button(onClick = {
-        if (app.pad.active == null) app.startBluetooth() else { app.page = null; app.toggleMic() }
+        if (!app.connected) app.startBluetooth() else { app.page = null; app.toggleMic() }
     }, modifier = Modifier.fillMaxWidth()) {
-        Text(if (app.pad.active == null) tr(R.string.connect) else if (app.mic.state == MicState.OFF) tr(R.string.enable_mic) else tr(R.string.stop_mic))
+        Text(if (!app.connected) tr(R.string.connect) else if (app.mic.state == MicState.OFF) tr(R.string.enable_mic) else tr(R.string.stop_mic))
     }
     if (app.micError == R.string.allow_mic || app.micError == R.string.record_denied) TextButton(onClick = app::settings) { Text(tr(R.string.open_permissions)) }
 }

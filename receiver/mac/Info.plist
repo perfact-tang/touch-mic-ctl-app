@@ -13,4 +13,5 @@
 <key>LSUIElement</key><true/>
 <key>NSBluetoothAlwaysUsageDescription</key><string>通过蓝牙接收已配对手机的实时音频、文字和 Fn 按键。</string>
 <key>NSBluetoothPeripheralUsageDescription</key><string>通过蓝牙连接 TouchMic。</string>
+<key>NSLocalNetworkUsageDescription</key><string>在同一局域网内响应手机扫描并接收触控、文字和快捷键指令。</string>
 </dict></plist>

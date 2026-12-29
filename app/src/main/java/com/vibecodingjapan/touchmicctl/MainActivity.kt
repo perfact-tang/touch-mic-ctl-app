@@ -401,7 +401,7 @@ class MainActivity : ComponentActivity() {
 
     fun restore(items: List<Profile>) {
         if (!upsert(items)) return
-        if (pad.active == null && items.size == 1) select(items.first().address)
+        if (!connected && items.size == 1) select(items.first().address)
         importing = emptyList()
         page = Page.SETTINGS
         message(uiText(R.string.import_done, items.size))

@@ -1,6 +1,7 @@
 #import "WifiServer.h"
 #import <ApplicationServices/ApplicationServices.h>
 #import <arpa/inet.h>
+#import <errno.h>
 #import <netinet/in.h>
 #import <netinet/tcp.h>
 #import <Security/Security.h>
@@ -131,18 +132,28 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
     if (self.running) return YES;
     self.pin = [NSString stringWithFormat:@"%06u", arc4random_uniform(1000000)];
 
-    int tcp = socket(AF_INET, SOCK_STREAM, 0);
-    if (tcp < 0) return NO;
-    int one = 1;
-    setsockopt(tcp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    int tcp = -1;
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_addr.s_addr = htonl(INADDR_ANY);
     addr.sin_port = htons(kControlPort);
-    if (bind(tcp, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(tcp, 8) != 0) {
+    int one = 1;
+    for (int attempt = 0; attempt < 5; attempt++) {
+        tcp = socket(AF_INET, SOCK_STREAM, 0);
+        if (tcp < 0) return NO;
+        setsockopt(tcp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        if (bind(tcp, (struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(tcp, 8) == 0) {
+            break;
+        }
+        int err = errno;
         close(tcp);
-        return NO;
+        tcp = -1;
+        if (err != EADDRINUSE || attempt == 4) {
+            NSLog(@"TouchMic Wi-Fi TCP bind(%u) failed: %s", kControlPort, strerror(err));
+            return NO;
+        }
+        usleep(200000);
     }
 
     int udp = socket(AF_INET, SOCK_DGRAM, 0);
@@ -151,8 +162,11 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
         return NO;
     }
     setsockopt(udp, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+    setsockopt(udp, SOL_SOCKET, SO_REUSEPORT, &one, sizeof(one));
+    setsockopt(udp, SOL_SOCKET, SO_BROADCAST, &one, sizeof(one));
     addr.sin_port = htons(kDiscoveryPort);
     if (bind(udp, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        NSLog(@"TouchMic Wi-Fi UDP bind(%u) failed: %s", kDiscoveryPort, strerror(errno));
         close(udp);
         close(tcp);
         return NO;
@@ -390,20 +404,81 @@ static CGEventFlags modsToMacFlags(uint16_t mods) {
     }
 }
 
+static CGEventFlags extraFlagsForMacKeyCode(int code) {
+    if (code >= 123 && code <= 126) {
+        return kCGEventFlagMaskNumericPad | kCGEventFlagMaskSecondaryFn;
+    }
+    switch (code) {
+        case 122: case 120: case 99: case 118: case 96: case 97:
+        case 98: case 100: case 101: case 109: case 103: case 111:
+        case 114: case 115: case 116: case 117: case 119: case 121:
+            return kCGEventFlagMaskSecondaryFn;
+        default:
+            return 0;
+    }
+}
+
 - (void)injectKey:(uint16_t)mods usage:(uint8_t)usage repeat:(uint8_t)repeat {
     int code = usage ? hidToMacKeyCode(usage) : -1;
     CGEventFlags flags = modsToMacFlags(mods);
     if (code < 0 && !flags) return;
+
+    static const struct { uint16_t bit; CGKeyCode key; CGEventFlags flag; } modMap[8] = {
+        {1,   59, kCGEventFlagMaskControl},
+        {2,   56, kCGEventFlagMaskShift},
+        {4,   58, kCGEventFlagMaskAlternate},
+        {8,   55, kCGEventFlagMaskCommand},
+        {16,  62, kCGEventFlagMaskControl},
+        {32,  60, kCGEventFlagMaskShift},
+        {64,  61, kCGEventFlagMaskAlternate},
+        {128, 54, kCGEventFlagMaskCommand},
+    };
+    CGKeyCode activeKeys[8];
+    CGEventFlags activeFlags[8];
+    int activeCount = 0;
+    for (int i = 0; i < 8; i++) {
+        if (mods & modMap[i].bit) {
+            activeKeys[activeCount] = modMap[i].key;
+            activeFlags[activeCount] = modMap[i].flag;
+            activeCount++;
+        }
+    }
+
+    CGEventSourceRef src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
+    CGEventFlags keyFlags = flags | (code >= 0 ? extraFlagsForMacKeyCode(code) : 0);
     int count = repeat < 1 ? 1 : (repeat > 20 ? 20 : repeat);
     for (int i = 0; i < count; i++) {
+        CGEventFlags held = 0;
+        for (int m = 0; m < activeCount; m++) {
+            held |= activeFlags[m];
+            CGEventRef modDown = CGEventCreateKeyboardEvent(src, activeKeys[m], true);
+            if (modDown) {
+                CGEventSetFlags(modDown, held);
+                CGEventPost(kCGHIDEventTap, modDown);
+                CFRelease(modDown);
+            }
+        }
+        if (activeCount > 0) usleep(8000);
         if (code >= 0) {
-            CGEventRef down = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, true);
-            CGEventRef up = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, false);
-            if (down) { CGEventSetFlags(down, flags); CGEventPost(kCGHIDEventTap, down); CFRelease(down); }
-            if (up) { CGEventSetFlags(up, flags); CGEventPost(kCGHIDEventTap, up); CFRelease(up); }
+            CGEventRef down = CGEventCreateKeyboardEvent(src, (CGKeyCode)code, true);
+            CGEventRef up = CGEventCreateKeyboardEvent(src, (CGKeyCode)code, false);
+            if (down) { CGEventSetFlags(down, keyFlags); CGEventPost(kCGHIDEventTap, down); CFRelease(down); }
+            usleep(8000);
+            if (up) { CGEventSetFlags(up, keyFlags); CGEventPost(kCGHIDEventTap, up); CFRelease(up); }
+        }
+        if (activeCount > 0) usleep(8000);
+        for (int m = activeCount - 1; m >= 0; m--) {
+            held &= ~activeFlags[m];
+            CGEventRef modUp = CGEventCreateKeyboardEvent(src, activeKeys[m], false);
+            if (modUp) {
+                CGEventSetFlags(modUp, held);
+                CGEventPost(kCGHIDEventTap, modUp);
+                CFRelease(modUp);
+            }
         }
         if (i + 1 < count) usleep(30000);
     }
+    if (src) CFRelease(src);
 }
 
 - (void)releaseInput {
