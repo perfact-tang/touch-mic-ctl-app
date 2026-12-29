@@ -30,3 +30,13 @@
 "wifi_ready" = "Wi-Fi 已就绪 · PIN %@";
 "wifi_connected" = "Wi-Fi 已连接 · %@";
 "open_images" = "打开接收图片文件夹";
+"check_perms" = "检查权限…";
+"perm_title" = "需要开启以下 macOS 权限";
+"perm_ok_title" = "权限已全部开启";
+"perm_ok_body" = "辅助功能与屏幕录制权限均已授权，触控、粘贴和截图功能可正常使用。";
+"perm_ax_item" = "• 辅助功能（用于 Wi-Fi 触控鼠标、快捷键、自动粘贴 ⌘+V 和 Fn 键）";
+"perm_scr_item" = "• 屏幕录制（用于将 Mac 屏幕截图发送到手机）";
+"perm_footer" = "请在系统设置中勾选「TouchMic Receiver」（如之前有旧版本条目，请先点减号删除再重新添加），授权后重启 TouchMic 生效。";
+"perm_open_ax" = "打开辅助功能设置";
+"perm_open_scr" = "打开屏幕录制设置";
+"perm_later" = "稍后";

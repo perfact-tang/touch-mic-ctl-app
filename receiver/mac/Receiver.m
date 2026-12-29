@@ -8,7 +8,7 @@
 #import "InputSwitch.h"
 #import "WifiServer.h"
 
-typedef NS_ENUM(int, Request) { Waiting, Text, Function, Finished };
+typedef NS_ENUM(int, Request) { Waiting, Text, Function, ScreenShot, ImageUpload, Finished };
 
 static void sendFn(int count) {
     CGEventRef down = CGEventCreateKeyboardEvent(NULL, 0x3f, true);
@@ -32,6 +32,7 @@ static void sendFn(int count) {
     IOBluetoothUserNotification *notification;
     IOBluetoothRFCOMMChannel *link;
     NSMutableData *incoming;
+    NSMutableData *outgoing;
     AudioQueueRef audio;
     NSMutableArray<NSData *> *buffers;
     NSStatusItem *status;
@@ -78,6 +79,60 @@ static void sendFn(int count) {
     }
     [self rebuildMenu];
     [self listen];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        [self checkPermissionsInteractive:NO];
+    });
+}
+
+- (void)checkPermissionsMenu {
+    [self checkPermissionsInteractive:YES];
+}
+
+- (void)checkPermissionsInteractive:(BOOL)showWhenOk {
+    BOOL hasAx = CGPreflightPostEventAccess();
+    BOOL hasScr = CGPreflightScreenCaptureAccess();
+    if (hasAx && hasScr) {
+        if (showWhenOk) {
+            NSAlert *ok = [NSAlert new];
+            ok.messageText = TM(@"perm_ok_title");
+            ok.informativeText = TM(@"perm_ok_body");
+            [ok addButtonWithTitle:@"OK"];
+            [NSApp activateIgnoringOtherApps:YES];
+            [ok runModal];
+        }
+        return;
+    }
+    if (!hasAx) CGRequestPostEventAccess();
+    if (!hasScr) CGRequestScreenCaptureAccess();
+
+    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    if (!hasAx) [lines addObject:TM(@"perm_ax_item")];
+    if (!hasScr) [lines addObject:TM(@"perm_scr_item")];
+    [lines addObject:@""];
+    [lines addObject:TM(@"perm_footer")];
+
+    NSAlert *alert = [NSAlert new];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = TM(@"perm_title");
+    alert.informativeText = [lines componentsJoinedByString:@"\n"];
+
+    NSMutableArray<NSString *> *actions = [NSMutableArray array];
+    if (!hasAx) {
+        [alert addButtonWithTitle:TM(@"perm_open_ax")];
+        [actions addObject:@"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"];
+    }
+    if (!hasScr) {
+        [alert addButtonWithTitle:TM(@"perm_open_scr")];
+        [actions addObject:@"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"];
+    }
+    [alert addButtonWithTitle:TM(@"perm_later")];
+
+    [NSApp activateIgnoringOtherApps:YES];
+    NSModalResponse resp = [alert runModal];
+    NSInteger idx = resp - NSAlertFirstButtonReturn;
+    if (idx >= 0 && idx < (NSInteger)actions.count) {
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:actions[idx]]];
+    }
 }
 
 - (void)updateWifiMenu {
@@ -136,12 +191,26 @@ static void sendFn(int count) {
 }
 
 - (NSData *)wifiCaptureScreenshot {
-    CGImageRef cgImg = CGDisplayCreateImage(CGMainDisplayID());
-    if (!cgImg) return nil;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithCGImage:cgImg];
-    CGImageRelease(cgImg);
-    return [rep representationUsingType:NSBitmapImageFileTypeJPEG
-                             properties:@{NSImageCompressionFactor: @0.85}];
+    if (!CGPreflightScreenCaptureAccess()) {
+        dispatch_async(dispatch_get_main_queue(), ^{ CGRequestScreenCaptureAccess(); });
+        return nil;
+    }
+    NSString *tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                         [NSString stringWithFormat:@"touchmic-shot-%@.jpg", NSUUID.UUID.UUIDString]];
+    NSTask *task = [NSTask new];
+    task.executableURL = [NSURL fileURLWithPath:@"/usr/sbin/screencapture"];
+    task.arguments = @[@"-x", @"-m", @"-t", @"jpg", tmpPath];
+    NSError *err = nil;
+    if ([task launchAndReturnError:&err]) {
+        [task waitUntilExit];
+        if (task.terminationStatus == 0) {
+            NSData *data = [NSData dataWithContentsOfFile:tmpPath];
+            [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+            if (data.length > 0) return data;
+        }
+    }
+    [NSFileManager.defaultManager removeItemAtPath:tmpPath error:nil];
+    return nil;
 }
 
 - (NSInteger)wifiStageImage:(NSData *)data ext:(NSString *)ext {
@@ -181,6 +250,7 @@ static void sendFn(int count) {
     }
     [menu addItemWithTitle:TM(@"open_sound") action:@selector(soundSettings) keyEquivalent:@""].target = self;
     [menu addItemWithTitle:TM(@"open_images") action:@selector(openImagesFolder) keyEquivalent:@""].target = self;
+    [menu addItemWithTitle:TM(@"check_perms") action:@selector(checkPermissionsMenu) keyEquivalent:@""].target = self;
     NSMenuItem *language = [menu addItemWithTitle:TM(@"language") action:nil keyEquivalent:@""];
     NSMenu *options = [[NSMenu alloc] initWithTitle:language.title];
     NSArray *codes = @[@"system", @"zh-Hans", @"ja", @"en"];
@@ -265,6 +335,7 @@ static void sendFn(int count) {
     [old setDelegate:nil];
     if (old.isOpen) [old closeChannel];
     incoming = nil;
+    outgoing = nil;
     if (audio) {
         AudioQueueRef queue = audio;
         audio = NULL;
@@ -383,6 +454,31 @@ static void sendFn(int count) {
     return [board setString:text forType:NSPasteboardTypeString];
 }
 
+- (void)sendRFCOMMData:(NSData *)payload {
+    if (!link || !payload.length) { [self disconnect]; return; }
+    outgoing = [payload mutableCopy];
+    [self flushOutgoing];
+}
+
+- (void)flushOutgoing {
+    if (!link || !outgoing.length) return;
+    BluetoothRFCOMMMTU mtu = [link getMTU];
+    NSUInteger chunk = (mtu > 0 && mtu < 1024) ? mtu : 512;
+    NSUInteger len = MIN(outgoing.length, chunk);
+    NSData *slice = [outgoing subdataWithRange:NSMakeRange(0, len)];
+    [outgoing replaceBytesInRange:NSMakeRange(0, len) withBytes:NULL length:0];
+    timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:15];
+    if ([link writeAsync:(void *)slice.bytes length:(UInt16)slice.length refcon:NULL]) {
+        [self disconnect];
+    }
+}
+
+- (void)rfcommChannelWriteComplete:(IOBluetoothRFCOMMChannel *)channel refcon:(void *)refcon status:(IOReturn)error {
+    if (channel != link) return;
+    if (error != kIOReturnSuccess) { [self disconnect]; return; }
+    if (outgoing.length > 0) [self flushOutgoing];
+}
+
 - (void)readCommand {
     if (!incoming.length || request == Finished) return;
     char *response;
@@ -395,6 +491,22 @@ static void sendFn(int count) {
         NSString *value = [[NSString alloc] initWithBytes:bytes length:size encoding:NSUTF8StringEncoding];
         if (!value.length || memchr(bytes,0,size) || ![self stage:value]) { [self disconnect]; return; }
         response = "TMC1PST!";
+    } else if (request == ImageUpload) {
+        timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:20];
+        if (incoming.length < 1) return;
+        uint8_t extLen = *(const uint8_t *)incoming.bytes;
+        if (extLen < 1 || extLen > 8) { [self disconnect]; return; }
+        if (incoming.length < (NSUInteger)(1 + extLen + 4)) return;
+        const uint8_t *raw = (const uint8_t *)incoming.bytes;
+        uint32_t size = OSSwapBigToHostInt32(*(const uint32_t *)(raw + 1 + extLen));
+        if (!size || size > 16777216) { [self disconnect]; return; }
+        NSUInteger total = (NSUInteger)(1 + extLen + 4) + (NSUInteger)size;
+        if (incoming.length > total) { [self disconnect]; return; }
+        if (incoming.length < total) return;
+        NSString *ext = [[NSString alloc] initWithBytes:raw + 1 length:extLen encoding:NSASCIIStringEncoding] ?: @"jpg";
+        NSData *imgData = [NSData dataWithBytes:raw + 1 + extLen + 4 length:size];
+        NSInteger res = [self wifiStageImage:imgData ext:ext];
+        response = (res == 1) ? "TMC1PST!" : (res == 2 ? "TMC1SAV!" : "TMC1ERR!");
     } else {
         uint8_t count = *(const uint8_t *)incoming.bytes;
         if (incoming.length != 1 || count < 1 || count > 20) { [self disconnect]; return; }
@@ -414,11 +526,29 @@ static void sendFn(int count) {
 - (void)rfcommChannelData:(IOBluetoothRFCOMMChannel *)channel data:(void *)data length:(size_t)length {
     if (channel != link) return;
     [incoming appendBytes:data length:length];
-    timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:4];
+    timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:(request == ImageUpload ? 20 : 4)];
     if (!audio && request == Waiting) {
         if (incoming.length < 8) return;
         if (!memcmp(incoming.bytes,"TMC1TXT!",8)) request = Text;
         else if (!memcmp(incoming.bytes,"TMC1FUN!",8)) request = Function;
+        else if (!memcmp(incoming.bytes,"TMC1PIC!",8)) request = ImageUpload;
+        else if (!memcmp(incoming.bytes,"TMC1SCR!",8)) {
+            request = Finished;
+            [incoming replaceBytesInRange:NSMakeRange(0,8) withBytes:NULL length:0];
+            timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:20];
+            NSData *shot = [self wifiCaptureScreenshot];
+            if (shot.length > 0 && shot.length <= 16777216) {
+                NSMutableData *packet = [NSMutableData dataWithCapacity:12 + shot.length];
+                [packet appendBytes:"TMC1IMG!" length:8];
+                uint32_t netSize = OSSwapHostToBigInt32((uint32_t)shot.length);
+                [packet appendBytes:&netSize length:4];
+                [packet appendData:shot];
+                [self sendRFCOMMData:packet];
+            } else {
+                if ([link writeAsync:"TMC1ERR!" length:8 refcon:NULL]) [self disconnect];
+            }
+            return;
+        }
         else if (memcmp(incoming.bytes,"TMC1MIC!",8)) { [self disconnect]; return; }
         else if (![self prepareAudio]) {
             [self disconnect];
@@ -427,6 +557,7 @@ static void sendFn(int count) {
         }
         if (audio) [inputSwitch start];
         [incoming replaceBytesInRange:NSMakeRange(0,8) withBytes:NULL length:0];
+        if (request == ImageUpload) timeout.fireDate = [NSDate dateWithTimeIntervalSinceNow:20];
         if ([link writeAsync:audio ? "TMC1RDY!" : "TMC1INP!" length:8 refcon:NULL]) { [self disconnect]; return; }
     }
     if (request != Waiting) { [self readCommand]; return; }

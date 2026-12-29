@@ -30,3 +30,13 @@
 "wifi_ready" = "Wi-Fi ready · PIN %@";
 "wifi_connected" = "Wi-Fi connected · %@";
 "open_images" = "Received images folder";
+"check_perms" = "Check permissions…";
+"perm_title" = "macOS permissions required";
+"perm_ok_title" = "All permissions granted";
+"perm_ok_body" = "Accessibility and Screen Recording are both enabled. Trackpad, paste, and screenshot features are ready.";
+"perm_ax_item" = "• Accessibility (for Wi-Fi trackpad, shortcuts, auto-paste ⌘+V, and Fn key)";
+"perm_scr_item" = "• Screen Recording (for sending Mac screenshots to your phone)";
+"perm_footer" = "Enable “TouchMic Receiver” in System Settings (if an older entry exists, remove it with “−” and re-add it), then restart TouchMic.";
+"perm_open_ax" = "Open Accessibility Settings";
+"perm_open_scr" = "Open Screen Recording Settings";
+"perm_later" = "Later";

@@ -30,3 +30,13 @@
 "wifi_ready" = "Wi-Fi 待機中 · PIN %@";
 "wifi_connected" = "Wi-Fi 接続中 · %@";
 "open_images" = "受信画像フォルダを開く";
+"check_perms" = "権限を確認…";
+"perm_title" = "以下の macOS 権限が必要です";
+"perm_ok_title" = "すべての権限が有効です";
+"perm_ok_body" = "アクセシビリティと画面収録の両方が許可されています。操作・貼り付け・スクリーンショット機能を利用できます。";
+"perm_ax_item" = "• アクセシビリティ（Wi-Fi トラックパッド、ショートカット、自動貼り付け ⌘+V、Fn キー用）";
+"perm_scr_item" = "• 画面収録（Mac のスクリーンショットをスマホへ送信するため）";
+"perm_footer" = "システム設定で「TouchMic Receiver」をオンにしてください（古い項目がある場合は「−」で削除して再追加し、TouchMic を再起動してください）。";
+"perm_open_ax" = "アクセシビリティ設定を開く";
+"perm_open_scr" = "画面収録設定を開く";
+"perm_later" = "後で";
